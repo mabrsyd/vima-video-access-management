@@ -1,0 +1,171 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  admin
+  customer
+}
+
+enum VideoStatus {
+  draft
+  published
+}
+
+enum RequestStatus {
+  pending
+  approved
+  rejected
+  cancelled
+}
+
+enum WatchEvent {
+  start
+  denied
+}
+
+model User {
+  id            BigInt    @id @default(autoincrement())
+  name          String    @db.VarChar(100)
+  email         String    @unique @db.VarChar(150)
+  password_hash String    @db.VarChar(255)
+  role          Role      @default(customer)
+  is_active     Boolean   @default(true)
+  deleted_at    DateTime? @db.DateTime(0)
+  created_at    DateTime  @default(now()) @db.DateTime(0)
+  updated_at    DateTime  @default(now()) @updatedAt @db.DateTime(0)
+
+  // Relations
+  created_videos   Video[]         @relation("VideoCreator")
+  access_requests  AccessRequest[] @relation("RequestUser")
+  decided_requests AccessRequest[] @relation("RequestDecider")
+  access_grants    AccessGrant[]   @relation("GrantUser")
+  created_grants   AccessGrant[]   @relation("GrantCreator")
+  revoked_grants   AccessGrant[]   @relation("GrantRevoker")
+  watch_logs       WatchLog[]
+  audit_logs       AuditLog[]
+
+  @@map("users")
+}
+
+model Video {
+  id            BigInt      @id @default(autoincrement())
+  title         String      @db.VarChar(150)
+  description   String?     @db.Text
+  file_name     String      @db.VarChar(255)
+  original_name String      @db.VarChar(255)
+  mime_type     String      @db.VarChar(50)
+  size_bytes    BigInt      @db.UnsignedBigInt
+  duration_sec  Int?        @db.UnsignedInt
+  status        VideoStatus @default(published)
+  created_by    BigInt      @db.UnsignedBigInt
+  deleted_at    DateTime?   @db.DateTime(0)
+  created_at    DateTime    @default(now()) @db.DateTime(0)
+  updated_at    DateTime    @default(now()) @updatedAt @db.DateTime(0)
+
+  // Relations
+  creator         User            @relation("VideoCreator", fields: [created_by], references: [id])
+  access_requests AccessRequest[]
+  access_grants   AccessGrant[]
+  watch_logs      WatchLog[]
+
+  @@index([created_by], map: "idx_videos_created_by")
+  @@map("videos")
+}
+
+model AccessRequest {
+  id           BigInt        @id @default(autoincrement())
+  user_id      BigInt        @db.UnsignedBigInt
+  video_id     BigInt        @db.UnsignedBigInt
+  status       RequestStatus @default(pending)
+  note         String?       @db.VarChar(255)
+  admin_note   String?       @db.VarChar(255)
+  decided_by   BigInt?       @db.UnsignedBigInt
+  decided_at   DateTime?     @db.DateTime(0)
+  pending_flag Int?          @db.TinyInt
+  created_at   DateTime      @default(now()) @db.DateTime(0)
+
+  // Relations
+  user    User         @relation("RequestUser", fields: [user_id], references: [id])
+  video   Video        @relation(fields: [video_id], references: [id])
+  decider User?        @relation("RequestDecider", fields: [decided_by], references: [id])
+  grant   AccessGrant?
+
+  @@unique([user_id, video_id, pending_flag], map: "uq_one_pending")
+  @@index([status], map: "idx_status")
+  @@index([user_id], map: "idx_requests_user_id")
+  @@index([video_id], map: "idx_requests_video_id")
+  @@index([decided_by], map: "idx_requests_decided_by")
+  @@map("access_requests")
+}
+
+model AccessGrant {
+  id         BigInt    @id @default(autoincrement())
+  request_id BigInt    @unique @db.UnsignedBigInt
+  user_id    BigInt    @db.UnsignedBigInt
+  video_id   BigInt    @db.UnsignedBigInt
+  starts_at  DateTime  @db.DateTime(0)
+  expires_at DateTime  @db.DateTime(0)
+  revoked_at DateTime? @db.DateTime(0)
+  revoked_by BigInt?   @db.UnsignedBigInt
+  created_by BigInt    @db.UnsignedBigInt
+  created_at DateTime  @default(now()) @db.DateTime(0)
+
+  // Relations
+  request    AccessRequest @relation(fields: [request_id], references: [id])
+  user       User          @relation("GrantUser", fields: [user_id], references: [id])
+  video      Video         @relation(fields: [video_id], references: [id])
+  revoker    User?         @relation("GrantRevoker", fields: [revoked_by], references: [id])
+  creator    User          @relation("GrantCreator", fields: [created_by], references: [id])
+  watch_logs WatchLog[]
+
+  @@index([user_id, video_id, expires_at], map: "idx_lookup")
+  @@index([request_id], map: "idx_grants_request_id")
+  @@index([video_id], map: "idx_grants_video_id")
+  @@index([created_by], map: "idx_grants_created_by")
+  @@index([revoked_by], map: "idx_grants_revoked_by")
+  @@map("access_grants")
+}
+
+model WatchLog {
+  id         BigInt     @id @default(autoincrement())
+  grant_id   BigInt?    @db.UnsignedBigInt
+  user_id    BigInt     @db.UnsignedBigInt
+  video_id   BigInt     @db.UnsignedBigInt
+  event      WatchEvent
+  ip         String?    @db.VarChar(45)
+  user_agent String?    @db.VarChar(255)
+  created_at DateTime   @default(now()) @db.DateTime(0)
+
+  // Relations
+  grant AccessGrant? @relation(fields: [grant_id], references: [id])
+  user  User         @relation(fields: [user_id], references: [id])
+  video Video        @relation(fields: [video_id], references: [id])
+
+  @@index([user_id, video_id], map: "idx_user_video")
+  @@index([grant_id], map: "idx_watch_logs_grant_id")
+  @@map("watch_logs")
+}
+
+model AuditLog {
+  id          BigInt   @id @default(autoincrement())
+  actor_id    BigInt?  @db.UnsignedBigInt
+  action      String   @db.VarChar(50)
+  entity_type String   @db.VarChar(30)
+  entity_id   BigInt?  @db.UnsignedBigInt
+  meta        Json?
+  created_at  DateTime @default(now()) @db.DateTime(0)
+
+  // Relations
+  actor User? @relation(fields: [actor_id], references: [id])
+
+  @@index([actor_id], map: "idx_audit_logs_actor_id")
+  @@index([action], map: "idx_audit_logs_action")
+  @@index([entity_type, entity_id], map: "idx_audit_logs_entity")
+  @@map("audit_logs")
+}
