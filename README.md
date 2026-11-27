@@ -1,383 +1,585 @@
-# VIMA - Video Access Management System
+# VIMA — Video Access Management System
 
-[![Technical Test](https://img.shields.io/badge/Mediatama-Technical%20Test-indigo.svg)](https://mediatama.co.id)
-[![Node](https://img.shields.io/badge/Node.js-20%20LTS-green.svg)](https://nodejs.org)
-[![Express](https://img.shields.io/badge/Express-4.21-black.svg)](https://expressjs.com)
-[![Next.js](https://img.shields.io/badge/Next.js-14%20App%20Router-black.svg)](https://nextjs.org)
-[![MySQL](https://img.shields.io/badge/MySQL-8.0-blue.svg)](https://mysql.com)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.7-blue.svg)](https://www.typescriptlang.org)
-[![Prisma](https://img.shields.io/badge/Prisma-5.22-darkblue.svg)](https://prisma.io)
-[![Vitest](https://img.shields.io/badge/Vitest-3.0%20(33%20tests%20passed)-emerald.svg)](https://vitest.dev)
+![Express](https://img.shields.io/badge/Express-4.21-000000?logo=express&logoColor=white)
+![Next.js](https://img.shields.io/badge/Next.js-14.2-000000?logo=nextdotjs&logoColor=white)
+![React](https://img.shields.io/badge/React-18.3-20232A?logo=react&logoColor=61DAFB)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?logo=typescript&logoColor=white)
+![Prisma](https://img.shields.io/badge/Prisma-5.22-2D3748?logo=prisma&logoColor=white)
+![MySQL](https://img.shields.io/badge/MySQL-8.0-4479A1?logo=mysql&logoColor=white)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-3.4-06B6D4?logo=tailwindcss&logoColor=white)
+![Vitest](https://img.shields.io/badge/Vitest-3.0-6E9F18?logo=vitest&logoColor=white)
 
-> **VIMA (Video Access Management System)** adalah aplikasi web manajemen izin menonton video private berbatas waktu (*time-limited video viewing permissions*) dengan alur persetujuan admin (*admin approval*) dan permohonan akses customer (*customer access requests*). Dibuat untuk memenuhi seluruh kriteria **Technical Test Web Developer PT Mediatama Kreasi Informatika**.
-
----
-
-## 📑 Daftar Isi
-
-- [1. Gambaran Umum & Fitur Utama](#1-gambaran-umum--fitur-utama)
-- [2. Arsitektur & Teknologi](#2-arsitektur--teknologi)
-- [3. Struktur Proyek](#3-struktur-proyek)
-- [4. Skema Database (6 Tabel)](#4-skema-database-6-tabel)
-- [5. Akun Demo untuk Pengujian](#5-akun-demo-untuk-pengujian)
-- [6. Panduan Instalasi & Menjalankan](#6-panduan-instalasi--menjalankan)
-  - [Opsi A: Menggunakan Docker Compose (Direkomendasikan)](#opsi-a-menggunakan-docker-compose-direkomendasikan)
-  - [Opsi B: Instalasi Manual (Lokal)](#opsi-b-instalasi-manual-lokal)
-- [7. Dokumentasi REST API](#7-dokumentasi-rest-api)
-- [8. Alur Pengujian & Acceptance Criteria](#8-alur-pengujian--acceptance-criteria)
-- [9. Pengujian Otomatis (Testing)](#9-pengujian-otomatis-testing)
-- [10. Aspek Keamanan & Batasan Teknis](#10-aspek-keamanan--batasan-teknis)
+> **VIMA (Video Access Management System)** adalah aplikasi web full-stack untuk mengelola penyimpanan dan izin menonton video private berbatas waktu (*time-limited video viewing permissions*) dengan mekanisme pengajuan oleh customer dan persetujuan oleh administrator.
 
 ---
 
-## 1. Gambaran Umum & Fitur Utama
+## Daftar Isi
 
-Sistem VIMA mengimplementasikan mekanisme perizinan video private tanpa insert link YouTube/URL eksternal, di mana seluruh video diunggah sebagai file fisik (MP4/WebM) dan disimpan secara aman di luar folder publik server.
-
-### Fitur Administrator:
-1. **Autentikasi & Otorisasi Ketat:** Login khusus admin berbasis JWT dalam `httpOnly` cookie dengan rate-limiting.
-2. **CRUD Manajemen Customer:** Admin membuat akun customer (nama, email, password), mengaktifkan/menonaktifkan, dan menghapus secara soft-delete. Registrasi publik sengaja dinonaktifkan sesuai spesifikasi soal.
-3. **CRUD Manajemen Video (Upload File):** Upload file fisik video (.mp4 & .webm), validasi MIME type, validasi ekstensi, batas ukuran (500 MB), penamaan UUID acak, dan pratinjau pemutar video.
-4. **Persetujuan Akses Berbatas Waktu:** Admin meninjau permintaan akses, memilih preset durasi (contoh: **2 Menit** untuk simulasi tes Mediatama, 1 Jam, 24 Jam, 7 Hari, atau kustom tanggal/jam) dalam satu database transaction atomic.
-5. **Manajemen Izin (Grants):** Admin dapat memantau masa aktif seluruh grant, memperpanjang durasi, atau mencabut (*revoke*) akses sewaktu-waktu yang langsung memutus streaming seketika.
-6. **Audit & Watch Log:** Pencatatan otomatis setiap aksi administratif dan histori pemutaran video (`start` & `denied`) lengkap dengan IP dan User Agent.
-
-### Fitur Customer:
-1. **Katalog Video Responsif:** Menampilkan seluruh video yang berstatus *published* dengan status izin interaktif (*access state*):
-   - `none`: Tombol **Minta Akses**
-   - `pending`: Tombol **Menunggu Persetujuan** (disabled, disertai tombol batalkan)
-   - `active`: Tombol hijau **Tonton Video** disertai sisa waktu live
-   - `expired`: Tombol **Minta Akses Ulang**
-   - `rejected`: Tombol **Minta Akses Ulang** disertai alasan penolakan dari admin
-2. **Pemutar Video & Countdown Timer:**
-   - Pemutaran video private streaming dengan dukungan HTTP Range (*seek forward/backward*).
-   - Countdown timer sisa waktu live (`HH:MM:SS`).
-   - Begitu masa berlaku habis atau stream merespons 403, video langsung terhenti (*pause*) dan layar pemutar digantikan oleh overlay "Masa Izin Menonton Telah Berakhir" serta tombol minta akses ulang.
-3. **Riwayat Permintaan & Izin Saya:** Pemantauan status permohonan dan histori izin menonton milik customer sendiri.
+- [1. Gambaran Umum Proyek](#1-gambaran-umum-proyek)
+- [2. Latar Belakang & Tujuan](#2-latar-belakang--tujuan)
+- [3. Fitur Utama](#3-fitur-utama)
+- [4. Peran Pengguna & Hak Akses](#4-peran-pengguna--hak-akses)
+- [5. Alur Bisnis (Business Workflow)](#5-alur-bisnis-business-workflow)
+- [6. Arsitektur Sistem](#6-arsitektur-sistem)
+- [7. Teknologi yang Digunakan](#7-teknologi-yang-digunakan)
+- [8. Struktur Proyek](#8-struktur-proyek)
+- [9. Desain Database](#9-desain-database)
+- [10. Konfigurasi Environment](#10-konfigurasi-environment)
+- [11. Prasyarat](#11-prasyarat)
+- [12. Panduan Instalasi & Setup](#12-panduan-instalasi--setup)
+- [13. Menjalankan Aplikasi](#13-menjalankan-aplikasi)
+- [14. Akun Demo](#14-akun-demo)
+- [15. Dokumentasi REST API](#15-dokumentasi-rest-api)
+- [16. Mekanisme Upload & Streaming Video](#16-mekanisme-upload--streaming-video)
+- [17. Pengujian (Testing)](#17-pengujian-testing)
+- [18. Implementasi Keamanan](#18-implementasi-keamanan)
+- [19. Keterbatasan & Catatan Teknis](#19-keterbatasan--catatan-teknis)
+- [20. Lisensi & Penggunaan](#20-lisensi--penggunaan)
+- [21. Informasi Technical Assessment](#21-informasi-technical-assessment)
 
 ---
 
-## 2. Arsitektur & Teknologi
+## 1. Gambaran Umum Proyek
 
-| Lapisan | Teknologi | Catatan Implementasi |
+VIMA dirancang untuk mendistribusikan file video private secara terkendali antara dua peran pengguna, yaitu **Administrator** dan **Customer**:
+
+- Seluruh materi video diunggah langsung oleh Administrator dalam bentuk **file fisik (`.mp4` atau `.webm`)** — bukan tautan URL eksternal — dan disimpan di direktori private pada sisi backend (`backend/uploads/`).
+- Customer tidak dapat mengakses file video secara langsung. Untuk menonton, Customer harus mengajukan permintaan akses (*access request*) yang kemudian ditinjau oleh Administrator.
+- Jika disetujui, sistem menerbitkan izin berbatas waktu (*access grant*) dengan durasi yang ditentukan Administrator (1 menit hingga 30 hari).
+- Selama izin masih aktif, Customer dapat menonton melalui endpoint streaming terproteksi (`/api/stream/:videoId`) yang mendukung *HTTP Range Request* (`206 Partial Content`) beserta *countdown timer* sisa waktu.
+- Saat durasi berakhir atau izin dicabut (*revoked*), akses streaming ditolak oleh server dan Customer dapat mengajukan permintaan akses ulang.
+
+---
+
+## 2. Latar Belakang & Tujuan
+
+Proyek ini dibuat untuk memenuhi spesifikasi **Technical Test Web Developer CV Mediatama Solo**, dengan kebutuhan fungsional utama:
+
+1. Video wajib berupa **upload file**, bukan input tautan URL.
+2. Sistem memiliki **2 level pengguna**: `admin` dan `customer`.
+3. **Admin** dapat melakukan CRUD data customer, CRUD data video, dan memberikan izin akses menonton video berbatas waktu.
+4. **Customer** dapat mengajukan permintaan akses menonton video, menonton video selama tenggang waktu aktif, dan mengajukan akses ulang setelah masa berlaku habis.
+5. Dibangun menggunakan framework modern dengan desain database minimal 4 tabel (VIMA menggunakan **6 tabel relasional**).
+
+---
+
+## 3. Fitur Utama
+
+### Administrator
+- **Autentikasi & Profil:** Login berbasis JWT `httpOnly` cookie, halaman profil admin (`/admin/profile`), serta logout.
+- **Dasbor Ringkasan (`/admin/dashboard`):** Metrik real-time (permintaan menunggu, izin aktif, total video, total pelanggan), widget antrean persetujuan (maksimal 3 item teratas beserta tautan ke halaman antrean penuh), serta linimasa aktivitas pemutaran.
+- **Manajemen Pelanggan (`/admin/customers`):** Daftar pelanggan dengan pencarian dan paginasi, tambah pelanggan baru (dengan fitur *show/hide password*), ubah data/status aktif/password, dan hapus (*soft-delete*). Registrasi publik tidak tersedia.
+- **Manajemen Video (`/admin/videos`):** Upload file video `.mp4` / `.webm` dengan progress bar dan batas ukuran dinamis sesuai `MAX_UPLOAD_MB`, atur status `published` atau `draft`, pratinjau video, ganti metadata/file video (termasuk pembaruan thumbnail otomatis), serta *soft-delete* (yang juga otomatis menolak request pending untuk video tersebut dan menghapus file fisik).
+- **Manajemen Akses & Izin (`/admin/requests`):**
+  - **Tab Permintaan:** Panel *Menunggu Tinjauan* dengan pencarian cepat (saat antrean > 3) dan paginasi 5 item/halaman, persetujuan langsung dengan preset durasi (`2 Menit`, `1 Jam`, `24 Jam`, `7 Hari`) atau **`Kustom...`** (Menit/Jam/Hari, 1 menit – 30 hari), penolakan dengan alasan opsional, serta tabel *Riwayat Permintaan*.
+  - **Tab Izin Aktif & Riwayat:** Pantau status izin (`active`, `expired`, `revoked`), countdown sisa waktu, perpanjang durasi (preset atau input menit kustom), dan cabut izin seketika (*revoke*).
+- **Log Aktivitas (`/admin/logs`):** Dua tab terpisah untuk **Audit Log** (rekaman mutasi administratif dan login) dan **Log Pemutaran** (`start` & `denied` beserta IP dan User Agent).
+
+### Customer
+- **Autentikasi & Profil:** Login berbasis JWT `httpOnly` cookie, halaman profil customer (`/customer/profile`), serta logout.
+- **Beranda & Katalog Video (`/customer/dashboard` & `/customer/videos`):** Menampilkan video berstatus `published` dengan *access state* yang dihitung oleh server:
+  - `none` — Belum mengajukan akses (tombol **Minta Akses**).
+  - `pending` — Sedang menunggu persetujuan admin.
+  - `active` — Izin aktif beserta sisa waktu (tombol **Tonton Video**).
+  - `expired` — Masa izin habis (tombol **Minta Akses Ulang**).
+  - `rejected` — Permintaan ditolak beserta catatan admin (tombol **Minta Akses Ulang**).
+  - `revoked` — Izin dicabut oleh admin (tombol **Minta Akses Ulang**).
+- **Pemutar Video Private (`/customer/watch/[id]`):**
+  - Streaming terproteksi melalui `/api/stream/:videoId` dengan dukungan *seek* (*HTTP Range*).
+  - *Countdown timer* sisa waktu (`HH:MM:SS` / `MM:SS`) dengan indikator warna peringatan saat waktu hampir habis.
+  - Penanganan status non-aktif yang terpisah jelas (`Belum Ada Izin`, `Menunggu Persetujuan`, `Permintaan Akses Ditolak`, `Izin Menonton Telah Dicabut`, dan `Masa Izin Menonton Telah Berakhir`) disertai tombol pengajuan akses ulang jika relevan.
+- **Izin & Permintaan Saya (`/customer/grants` & `/customer/requests`):** Daftar izin menonton milik sendiri beserta statusnya, riwayat permintaan akses, dan aksi pembatalan (*cancel*) untuk permintaan berstatus `pending`.
+
+---
+
+## 4. Peran Pengguna & Hak Akses
+
+| Fitur / Akses | Admin (`role: admin`) | Customer (`role: customer`) |
 |---|---|---|
-| **Backend API** | Node.js 20 LTS, Express 4, TypeScript | Pola arsitektur: Route → Controller → Service → Prisma |
-| **Database** | MySQL 8.0, Prisma ORM | Relasi, soft-delete, index, generated column, foreign keys |
-| **Autentikasi** | JWT (jsonwebtoken) via `httpOnly` Cookie | SameSite=Lax, Secure (prod), expiry 8 jam |
-| **Keamanan HTTP** | Helmet, CORS Whitelist, Rate Limiter, CSRF Origin check | Proteksi OWASP Top 10 |
-| **Upload Video** | Multer diskStorage (UUID storage) | Penyimpanan di luar folder publik Next.js |
-| **Video Streaming** | Express Stream dengan HTTP Range (`206 Partial Content`) | Verifikasi masa aktif grant pada setiap chunk stream |
-| **Frontend** | Next.js 14+ (App Router), React, TypeScript | Antarmuka berbahasa Indonesia, Next.js rewrites `/api/*` |
-| **Styling** | Tailwind CSS, Lucide Icons | Dashboard modern, responsif desktop/tablet/mobile |
-| **Testing** | Vitest, Supertest | 32 automated integration & acceptance tests passed (100%) |
+| Login / Logout / Lihat Profil (`/api/auth/*`) | Ya | Ya |
+| CRUD Pelanggan (`/api/customers/*`) | Ya | Tidak (`403`) |
+| Upload, Edit, Hapus Video (`/api/videos`) | Ya | Tidak (`403`) |
+| Melihat Daftar & Detail Video | Semua status (`draft` & `published`) | Hanya `published` + `access_state` |
+| Mengajukan & Membatalkan Permintaan Akses | Tidak (`403`) | Ya (milik sendiri) |
+| Menyetujui / Menolak Permintaan Akses | Ya | Tidak (`403`) |
+| Melihat Semua Izin, Perpanjang, Cabut Akses | Ya | Tidak (`403`) |
+| Melihat Izin Milik Sendiri (`/api/grants/my`) | Tidak (`403`) | Ya |
+| Streaming Video (`/api/stream/:videoId`) | Ya (pratinjau admin) | Ya, hanya jika memiliki grant aktif |
+| Statistik Dasbor, Audit Log, Watch Log | Ya | Tidak (`403`) |
 
 ---
 
-## 3. Struktur Proyek
+## 5. Alur Bisnis (Business Workflow)
 
+```mermaid
+flowchart TD
+    A["Admin membuat akun Customer & mengunggah file Video (published)"] --> B["Customer melihat katalog video (status: none)"]
+    B --> C["Customer mengajukan permintaan akses (status: pending)"]
+    C --> D{"Keputusan Admin"}
+    D -- "Tolak (dengan catatan)" --> E["Status: rejected"]
+    E --> C
+    D -- "Setujui (durasi 1 menit - 30 hari)" --> F["Transaksi atomik: request approved + buat access_grant"]
+    F --> G["Status: active — Customer menonton via /api/stream/:videoId"]
+    G --> H{"Masa izin berakhir atau dicabut Admin?"}
+    H -- "Masih aktif" --> G
+    H -- "Waktu habis (expired)" --> I["Server menolak stream (403 ACCESS_EXPIRED)"]
+    H -- "Dicabut (revoked)" --> J["Server menolak stream (403 ACCESS_REVOKED)"]
+    I --> K["Customer mengajukan akses ulang"]
+    J --> K
+    K --> C
 ```
+
+---
+
+## 6. Arsitektur Sistem
+
+```mermaid
+flowchart LR
+    Browser["Browser (Next.js App Router UI)"]
+    NextServer["Next.js Server (:3000)<br/>Edge Middleware + /api/* Rewrite Proxy"]
+    ExpressAPI["Express Backend API (:5000)<br/>Auth Cookie · Zod · Multer · Range Stream"]
+    MySQL[("MySQL 8.0<br/>vima_db (6 Tabel)")]
+    Disk[("Local Private Storage<br/>backend/uploads/")]
+
+    Browser -- "Same-Origin HTTP + httpOnly Cookie" --> NextServer
+    NextServer -- "Rewrite /api/:path*" --> ExpressAPI
+    ExpressAPI -- "Prisma ORM" --> MySQL
+    ExpressAPI -- "fs Read/Write + ffmpeg thumbnail" --> Disk
+```
+
+- **Same-Origin Proxy:** `frontend/next.config.mjs` meneruskan seluruh permintaan `/api/:path*` ke `BACKEND_URL` (default `http://localhost:5000`). Dari perspektif browser, permintaan API dan streaming berjalan pada origin yang sama dengan frontend sehingga cookie `httpOnly` dengan `SameSite=Lax` terkirim otomatis tanpa perlu menyimpan token di JavaScript.
+- **Arsitektur Backend:** Menggunakan pola modular **Route → Controller → Service → Prisma** dengan validasi skema **Zod** dan *centralized error handler*.
+
+---
+
+## 7. Teknologi yang Digunakan
+
+Seluruh versi di bawah ini diverifikasi langsung dari `backend/package.json` dan `frontend/package.json`:
+
+| Lapisan | Teknologi & Versi | Fungsi |
+|---|---|---|
+| **Backend Runtime & Framework** | Express `^4.21.2`, TypeScript `^5.7.3`, `tsx` `^4.19.3` | REST API server dan video streaming |
+| **ORM & Database** | Prisma `^5.22.0`, `@prisma/client` `^5.22.0`, MySQL 8.0+ | Pemodelan data relasional dan query bertipe aman |
+| **Autentikasi & Keamanan HTTP** | `jsonwebtoken` `^9.0.2`, `bcryptjs` `^2.4.3`, `cookie-parser` `^1.4.7`, `helmet` `^8.0.0`, `cors` `^2.8.5`, `express-rate-limit` `^7.5.0` | JWT `httpOnly` cookie, hash password, header HTTP, CORS, dan rate limiting |
+| **Validasi & Upload** | `zod` `^3.24.2`, `multer` `^2.5.0` | Validasi payload/env dan upload multipart video |
+| **Logging** | `pino` `^9.6.0`, `pino-pretty` `^13.0.0` | Structured logging server |
+| **Frontend Framework** | Next.js `^14.2.35` (App Router), React `^18.3.1`, TypeScript `^5.7.3` | Antarmuka pengguna Admin & Customer |
+| **UI & Styling** | Tailwind CSS `^3.4.17`, Radix UI (`dialog`, `dropdown-menu`, `tabs`, `toast`, `tooltip`, `slot`), `lucide-react` `^0.469.0`, `framer-motion` `^14.14.0` | Komponen UI, ikon, dan transisi |
+| **Testing** | Vitest `^3.0.6`, Supertest `^7.0.0` | Pengujian integrasi dan acceptance end-to-end backend |
+
+---
+
+## 8. Struktur Proyek
+
+```text
 VIMA/
 ├── backend/
-│   ├── src/
-│   │   ├── config/env.ts              # Validasi environment dengan Zod
-│   │   ├── lib/                       # Prisma client, Pino logger, AppError classes
-│   │   ├── middleware/                # requireAuth, requireRole, upload, rateLimit, error
-│   │   ├── modules/
-│   │   │   ├── auth/                  # Login, logout, me
-│   │   │   ├── customers/             # CRUD customer (admin)
-│   │   │   ├── videos/                # CRUD video & access_state computation
-│   │   │   ├── requests/              # Request, approve (transaction), reject, cancel
-│   │   │   ├── grants/                # Grant list, revoke, extend
-│   │   │   ├── stream/                # Private HTTP Range video streaming engine
-│   │   │   └── admin/                 # Dashboard metrics, audit logs, watch logs
-│   │   ├── app.ts                     # Express app setup, CORS, helmet, routes
-│   │   └── server.ts                  # HTTP Server listener & graceful shutdown
 │   ├── prisma/
-│   │   ├── schema.prisma              # Prisma schema definition
-│   │   └── seed.ts                    # Database seeder script
+│   │   ├── schema.prisma              # Definisi 6 model Prisma (MySQL)
+│   │   └── seed.ts                    # Seeder data demo & sample video buffer
+│   ├── src/
+│   │   ├── config/env.ts              # Validasi environment variables dengan Zod
+│   │   ├── lib/
+│   │   │   ├── errors.ts              # Kelas AppError operasional
+│   │   │   ├── logger.ts              # Konfigurasi Pino logger
+│   │   │   └── prisma.ts              # Instance PrismaClient
+│   │   ├── middleware/
+│   │   │   ├── auth.ts                # requireAuth (validasi JWT httpOnly cookie)
+│   │   │   ├── error.ts               # Global error handler (AppError, Zod, Multer, Prisma)
+│   │   │   ├── rateLimit.ts           # apiRateLimiter & loginRateLimiter
+│   │   │   ├── role.ts                # requireRole (RBAC admin / customer)
+│   │   │   └── upload.ts              # Multer diskStorage + validasi magic bytes
+│   │   ├── modules/
+│   │   │   ├── admin/                 # Statistik dasbor, audit logs, watch logs
+│   │   │   ├── auth/                  # Login, logout, me
+│   │   │   ├── customers/             # CRUD customer (khusus admin)
+│   │   │   ├── grants/                # List grants, my grants, extend, revoke
+│   │   │   ├── requests/              # Create, list, approve, reject, cancel
+│   │   │   ├── stream/                # Private HTTP Range video streaming
+│   │   │   └── videos/                # CRUD video, thumbnail ffmpeg, access_state
+│   │   ├── app.ts                     # Konfigurasi Express app & mounting routes
+│   │   └── server.ts                  # HTTP listener & graceful shutdown
 │   ├── tests/
-│   │   ├── auth.test.ts               # Autentikasi & cookies test
-│   │   ├── business.test.ts           # Aturan bisnis & hak akses test
-│   │   ├── stream.test.ts             # Range streaming & security test
-│   │   └── e2e-acceptance.test.ts     # 16-step complete acceptance criteria test
-│   ├── uploads/                       # Penyimpanan fisik video (.gitignore)
-│   ├── Dockerfile
-│   └── package.json
+│   │   ├── auth.test.ts               # Uji login cookie-only, /auth/me, dan rate limit 429
+│   │   ├── business.test.ts           # Uji RBAC, CRUD, duplikasi request, cancel/reject
+│   │   ├── stream.test.ts             # Uji proteksi stream, Range 206, 416, revoke
+│   │   └── e2e-acceptance.test.ts     # Uji alur lengkap 13 langkah termasuk expiry DB
+│   ├── uploads/                       # Direktori penyimpanan fisik video (diabaikan git)
+│   ├── .env.example                   # Contoh konfigurasi environment backend
+│   ├── package.json
+│   └── tsconfig.json
 ├── frontend/
+│   ├── public/images/                 # Aset gambar statis (login visual)
 │   ├── src/
 │   │   ├── app/
-│   │   │   ├── (auth)/login/          # Halaman Login Admin & Customer
-│   │   │   ├── admin/                 # Dashboard, customers, videos, requests, grants, logs
-│   │   │   └── customer/              # Catalog dashboard, watch/[id], requests, grants
-│   │   ├── lib/                       # API fetch wrapper, auth context, formatters
-│   │   └── globals.css
-│   ├── next.config.mjs                # Next.js config dengan rewrites API
-│   ├── Dockerfile
-│   └── package.json
+│   │   │   ├── (auth)/login/          # Halaman login Admin & Customer
+│   │   │   ├── admin/                 # dashboard, customers, videos, requests, grants, logs, profile
+│   │   │   ├── customer/              # dashboard, videos, grants, requests, profile, watch/[id]
+│   │   │   ├── globals.css
+│   │   │   ├── layout.tsx
+│   │   │   └── page.tsx               # Redirect otomatis sesuai role / login
+│   │   ├── components/ui/             # Komponen UI (Radix + Tailwind)
+│   │   ├── lib/
+│   │   │   ├── api.ts                 # Fetch wrapper (credentials: include) & XHR upload progress
+│   │   │   ├── auth-context.tsx       # React Context autentikasi
+│   │   │   └── utils.ts               # Formatter tanggal, ukuran file, durasi, URL thumbnail
+│   │   └── middleware.ts              # Next.js Edge Middleware redirect rute /admin & /customer
+│   ├── .env.example                   # Contoh konfigurasi environment frontend
+│   ├── next.config.mjs                # Proxy rewrite /api/:path* ke backend
+│   ├── package.json
+│   └── tailwind.config.ts
 ├── database/
-│   ├── schema.sql                     # Ekspor DDL MySQL murni
-│   └── seed.sql                       # Ekspor data awal demo MySQL murni
-├── docker-compose.yml                 # Orchestration MySQL, Backend, Frontend
-├── .env.example
+│   ├── schema.sql                     # Skema DDL MySQL 8.0 murni (6 tabel)
+│   └── seed.sql                       # Data awal demo MySQL murni
+├── .env.example                       # Referensi variabel environment root
+├── .gitattributes                     # Standarisasi line ending LF
 ├── .gitignore
 └── README.md
 ```
 
 ---
 
-## 4. Skema Database (6 Tabel)
+## 9. Desain Database
 
-Database dirancang memenuhi dan melampaui ketentuan minimal test Mediatama (minimal 4 tabel):
+Sistem menggunakan **1 database MySQL (`vima_db`)** yang terdiri dari **6 tabel relasional**:
 
-1. **`users`**: Menyimpan akun pengguna (admin dan customer), hash password bcrypt (cost 12), status aktif, dan soft-delete.
-2. **`videos`**: Metadata video yang diunggah, nama acak UUID di disk, MIME type, ukuran file (bytes), durasi, dan status (`published`/`draft`).
-3. **`access_requests`**: Permintaan izin menonton dari customer. Memiliki kolom `pending_flag` (*STORED GENERATED ALWAYS AS (IF(status = 'pending', 1, NULL)))* dengan index unik `uq_one_pending (user_id, video_id, pending_flag)` guna mencegah *race condition* permintaan pending ganda di level database engine.
-4. **`access_grants`**: Izin menonton berbatas waktu yang dihasilkan saat admin menyetujui request. Memiliki `starts_at`, `expires_at`, dan `revoked_at`. Status expired dihitung secara dinamis dari `expires_at < UTC_TIMESTAMP()`.
-5. **`watch_logs`**: Log setiap aktivitas streaming video (`start` untuk inisiasi menonton dan `denied` untuk penolakan akses/expired) beserta alamat IP dan User Agent.
-6. **`audit_logs`**: Rekaman audit setiap mutasi administratif penting (pembuatan video, persetujuan request, pencabutan izin, hapus data).
+| Tabel | Deskripsi & Kolom Utama |
+|---|---|
+| `users` | Akun `admin` dan `customer` (`id`, `name`, `email` UNIQUE, `password_hash`, `role`, `is_active`, `deleted_at`, timestamps). |
+| `videos` | Metadata video yang diunggah (`id`, `title`, `description`, `file_name` UUID, `original_name`, `mime_type`, `size_bytes`, `duration_sec`, `status` `draft`/`published`, `created_by`, `deleted_at`). |
+| `access_requests` | Permintaan izin menonton dari customer (`id`, `user_id`, `video_id`, `status` `pending`/`approved`/`rejected`/`cancelled`, `note`, `admin_note`, `decided_by`, `decided_at`, `pending_flag`). |
+| `access_grants` | Izin menonton berbatas waktu hasil persetujuan admin (`id`, `request_id` UNIQUE, `user_id`, `video_id`, `starts_at`, `expires_at`, `revoked_at`, `revoked_by`, `created_by`). |
+| `watch_logs` | Riwayat streaming video (`id`, `grant_id`, `user_id`, `video_id`, `event` `start`/`denied`, `ip`, `user_agent`, `created_at`). |
+| `audit_logs` | Log aktivitas operasional (`id`, `actor_id`, `action`, `entity_type`, `entity_id`, `meta` JSON, `created_at`). |
 
-File SQL siap import tersedia di:
-- `database/schema.sql`
-- `database/seed.sql`
+```mermaid
+erDiagram
+    users ||--o{ videos : "created_by"
+    users ||--o{ access_requests : "user_id / decided_by"
+    videos ||--o{ access_requests : "video_id"
+    access_requests ||--o| access_grants : "request_id"
+    users ||--o{ access_grants : "user_id / created_by / revoked_by"
+    videos ||--o{ access_grants : "video_id"
+    access_grants ||--o{ watch_logs : "grant_id"
+    users ||--o{ watch_logs : "user_id"
+    videos ||--o{ watch_logs : "video_id"
+    users ||--o{ audit_logs : "actor_id"
+```
+
+### Catatan Sinkronisasi SQL vs Prisma
+Repository menyediakan dua cara inisialisasi untuk database `vima_db` yang sama (developer cukup memilih salah satu):
+- **SQL murni:** `database/schema.sql` dan `database/seed.sql` (cocok untuk import langsung lewat MySQL CLI / phpMyAdmin).
+- **Prisma ORM:** `backend/prisma/schema.prisma` dan `backend/prisma/seed.ts` (repository tidak menyertakan folder `prisma/migrations/`; inisialisasi via Prisma menggunakan `npx prisma db push`).
+
+> **Catatan Teknis `pending_flag`:** Pada `database/schema.sql`, kolom `pending_flag` didefinisikan sebagai *MySQL stored generated column* (`GENERATED ALWAYS AS (IF(status = 'pending', 1, NULL)) STORED`) dengan unique index `uq_one_pending (user_id, video_id, pending_flag)`. Pada `backend/prisma/schema.prisma`, kolom tersebut bertipe `Int? @db.TinyInt` biasa (karena Prisma schema tidak mendeklarasikan ekspresi *generated column* MySQL secara native). Di level aplikasi, `RequestsService.createRequest` selalu memeriksa keberadaan request `pending` dan grant `active` sebelum membuat permintaan baru.
 
 ---
 
-## 5. Akun Demo untuk Pengujian
+## 10. Konfigurasi Environment
 
-> ⚠️ **Peringatan:** Kredensial di bawah ini adalah **akun demo** khusus untuk keperluan evaluasi technical test dan development, dan **wajib diganti (atau dinonaktifkan) sebelum digunakan di lingkungan produksi**.
+### Backend (`backend/.env`)
+Salin dari `backend/.env.example`. Seluruh variabel di bawah ini divalidasi oleh Zod pada `backend/src/config/env.ts`:
 
-| Peran | Alamat Email | Password | Hak Akses Utama |
+| Variabel | Wajib | Default | Deskripsi |
 |---|---|---|---|
-| **Admin** | `admin@mediatama.test` | `Admin#12345` | CRUD Customer & Video, Approve/Reject Permintaan, Cabut/Perpanjang Akses, Audit Log |
-| **Customer 1** | `customer1@mediatama.test` | `Customer#12345` | Menonton video dengan grant aktif, mengajukan akses, membatalkan permintaan |
-| **Customer 2** | `customer2@mediatama.test` | `Customer#12345` | Pengujian akses expired dan pengajuan permohonan akses ulang |
+| `PORT` | Opsional | `5000` | Port HTTP server Express |
+| `NODE_ENV` | Opsional | `development` | Mode runtime: `development`, `production`, atau `test` |
+| `DATABASE_URL` | **Wajib** | — | Connection string MySQL Prisma, contoh: `mysql://root:@127.0.0.1:3306/vima_db` |
+| `JWT_SECRET` | **Wajib** | — | Secret key minimal 16 karakter untuk penandatanganan JWT HS256 |
+| `JWT_EXPIRES_IN` | Opsional | `8h` | Masa berlaku token JWT |
+| `CORS_ORIGIN` | Opsional | `http://localhost:3000` | Origin yang diizinkan oleh CORS (pisahkan dengan koma jika lebih dari satu) |
+| `COOKIE_DOMAIN` | Opsional | *(tidak disetel)* | Domain cookie opsional; kosongkan untuk host-only cookie |
+| `MAX_UPLOAD_MB` | Opsional | `500` | Batas maksimum ukuran file upload video (MB). Dipakai oleh Multer dan dikirim ke frontend melalui `meta.max_upload_mb` |
+| `UPLOAD_DIR` | Opsional | `backend/uploads` | Direktori penyimpanan fisik file video |
 
-*Catatan: Pada halaman login `/login`, telah disediakan tombol satu-klik (Quick Fill) untuk mengisi akun demo tanpa perlu mengetik manual.*
+Contoh aman untuk `backend/.env`:
+
+```env
+PORT=5000
+NODE_ENV=development
+DATABASE_URL="mysql://root:@127.0.0.1:3306/vima_db"
+JWT_SECRET=replace_with_a_random_secret_min_16_chars
+JWT_EXPIRES_IN=8h
+CORS_ORIGIN=http://localhost:3000
+MAX_UPLOAD_MB=500
+UPLOAD_DIR=./uploads
+```
+
+Untuk menghasilkan `JWT_SECRET` acak menggunakan Node.js:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+### Frontend (`frontend/.env.local` — Opsional)
+Salin dari `frontend/.env.example` jika ingin menyesuaikan konfigurasi:
+
+| Variabel | Wajib | Default | Deskripsi |
+|---|---|---|---|
+| `BACKEND_URL` | Opsional | `http://localhost:5000` | Target backend untuk Next.js rewrite `/api/:path*` (`frontend/next.config.mjs`) |
+| `NEXT_PUBLIC_SHOW_DEMO` | Opsional | `false` (tidak tampil) | Jika disetel `true`, halaman `/login` menampilkan panel referensi kredensial demo beserta tombol salin (*copy to clipboard*) |
 
 ---
 
-## 6. Panduan Instalasi & Menjalankan
+## 11. Prasyarat
 
-### Opsi A: Menggunakan Docker Compose (Direkomendasikan)
-
-Pastikan Docker & Docker Compose sudah terpasang di komputer Anda.
-
-1. **Clone Repository:**
-   ```bash
-   git clone <url-repo-vima>
-   cd VIMA
-   ```
-
-2. **Jalankan Docker Compose:**
-   ```bash
-   docker compose up -d --build
-   ```
-
-3. **Akses Aplikasi:**
-   - **Frontend:** [http://localhost:3000](http://localhost:3000)
-   - **Backend API:** [http://localhost:5000/api](http://localhost:5000/api)
-   - Database MySQL otomatis terinisialisasi dari `database/schema.sql` dan `database/seed.sql`.
+- **Node.js** versi 20 LTS atau lebih baru (disarankan, selaras dengan `@types/node` `^20.17.19`)
+- **npm** (terpasang bersama Node.js)
+- **MySQL Server** versi 8.0+ berjalan pada port `3306`
+- *(Opsional)* **`ffmpeg`** tersedia di sistem `PATH` jika ingin ekstraksi thumbnail otomatis dari frame video
 
 ---
 
-### Opsi B: Instalasi Manual (Lokal)
+## 12. Panduan Instalasi & Setup
 
-#### Prasyarat:
-- Node.js versi 20 LTS atau lebih baru
-- MySQL Server versi 8.0+ berjalan pada port 3306
+### 1. Clone Repository
+```bash
+git clone https://github.com/mabrsyd/vima-video-access-management.git
+cd vima-video-access-management
+```
 
-#### Langkah 1: Persiapan Database MySQL
-Buat database bernama `vima_db`:
+### 2. Buat Database MySQL Kosong
+Buat database `vima_db` pada MySQL lokal Anda:
 ```sql
 CREATE DATABASE vima_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 ```
-Anda dapat mengimpor schema & seed awal menggunakan file SQL:
+
+### 3. Konfigurasi & Instalasi Backend
+Jalankan dari folder `backend/`:
 ```bash
-mysql -u root -p vima_db < database/schema.sql
-mysql -u root -p vima_db < database/seed.sql
+cd backend
+cp .env.example .env
+npm ci
+npx prisma generate
+```
+> Sesuaikan `DATABASE_URL` dan ganti `JWT_SECRET` di `backend/.env` sesuai konfigurasi MySQL lokal Anda. (Jika `npm ci` gagal karena perbedaan lingkungan, gunakan `npm install`.)
+
+### 4. Inisialisasi Tabel & Data Awal (Pilih Salah Satu Metode)
+
+Cukup pilih **salah satu** metode berikut (keduanya mengisi database `vima_db` yang sama):
+
+- **Metode A — Via Prisma** *(dijalankan dari folder `backend/`)*:
+  ```bash
+  npx prisma db push
+  npx prisma db seed
+  ```
+  > *Catatan:* `prisma/seed.ts` juga otomatis membuat dua file sample MP4 minimal di `backend/uploads/` (`seed-sample-video-1.mp4` dan `seed-sample-video-2.mp4`).
+
+- **Metode B — Via File SQL** *(dijalankan dari root repository)*:
+  ```bash
+  mysql -u root -p vima_db < database/schema.sql
+  mysql -u root -p vima_db < database/seed.sql
+  ```
+  > *Catatan:* Metode SQL tidak membuat file video fisik di disk; untuk mencoba pemutaran video nyata, unggah file `.mp4` / `.webm` melalui halaman Admin **Kelola Video**.
+
+### 5. Instalasi Frontend
+Buka terminal baru pada folder `frontend/`:
+```bash
+cd frontend
+npm ci
+```
+*(Opsional)* Jika ingin menampilkan panel salin kredensial demo di halaman `/login`:
+```bash
+cp .env.example .env.local
 ```
 
-#### Langkah 2: Menjalankan Backend
-1. Masuk ke folder backend:
-   ```bash
-   cd backend
-   ```
-2. Salin environment file dan sesuaikan jika MySQL memiliki password:
-   ```bash
-   cp .env.example .env
-   ```
-3. Pasang dependensi:
-   ```bash
-   npm install
-   ```
-4. Generate Prisma Client dan jalankan Seeder:
-   ```bash
-   npx prisma generate
-   npm run prisma:seed
-   ```
-5. Jalankan server backend (development mode):
-   ```bash
-   npm run dev
-   ```
-   *Backend berjalan pada `http://localhost:5000`*.
+---
 
-#### Langkah 3: Menjalankan Frontend
-1. Buka terminal baru dan masuk ke folder frontend:
-   ```bash
-   cd frontend
-   ```
-2. Pasang dependensi:
-   ```bash
-   npm install
-   ```
-3. Jalankan server Next.js (development mode):
-   ```bash
-   npm run dev
-   ```
-   *Frontend berjalan pada `http://localhost:3000`*.
+## 13. Menjalankan Aplikasi
 
-Buka browser dan buka [http://localhost:3000](http://localhost:3000).
+Jalankan kedua server pada 2 terminal terpisah:
+
+**Terminal 1 — Backend (`http://localhost:5000`):**
+```bash
+cd backend
+npm run dev
+```
+
+**Terminal 2 — Frontend (`http://localhost:3000`):**
+```bash
+cd frontend
+npm run dev
+```
+
+Buka browser ke `http://localhost:3000`. Aplikasi akan mengarahkan ke `/login`.
+
+### Perintah Build & Lint
+- **Backend:** `cd backend && npm run build` (`tsc`) dan `npm run lint` (`eslint`)
+- **Frontend:** `cd frontend && npm run lint` (`next lint`) dan `npm run build` (`next build`)
 
 ---
 
-## 7. Dokumentasi REST API
+## 14. Akun Demo
 
-Base URL: `/api`
+Akun berikut dibuat secara otomatis oleh `backend/prisma/seed.ts` maupun `database/seed.sql` (seluruh password disimpan dalam bentuk hash **bcrypt cost 12**, status akun `is_active = true`):
 
-### Autentikasi
-| Method | Endpoint | Role | Deskripsi |
+> **Peringatan:** Kredensial di bawah ini adalah **akun demo** khusus untuk pengujian lokal / evaluasi technical test dan **wajib diganti atau dinonaktifkan** sebelum digunakan di lingkungan produksi.
+
+| Peran | Email | Password | Kondisi Awal Seed |
 |---|---|---|---|
-| `POST` | `/auth/login` | Public | Login pengguna, menghasilkan JWT di httpOnly cookie |
-| `POST` | `/auth/logout` | All | Menghapus session cookie |
-| `GET` | `/auth/me` | All | Mendapatkan profil akun saat ini |
+| **Admin** | `admin@mediatama.test` | `Admin#12345` | Akses penuh manajemen customer, video, persetujuan, izin, dan log |
+| **Customer 1** | `customer1@mediatama.test` | `Customer#12345` | Memiliki 1 izin aktif (Video 1) dan 1 permintaan `pending` (Video 2) |
+| **Customer 2** | `customer2@mediatama.test` | `Customer#12345` | Memiliki 1 izin `expired` (Video 1) untuk pengujian permintaan akses ulang |
 
-### Manajemen Customer (Admin)
-| Method | Endpoint | Role | Deskripsi |
-|---|---|---|---|
-| `GET` | `/customers` | Admin | Daftar customer (paginasi & pencarian) |
-| `POST` | `/customers` | Admin | Tambah akun customer baru |
-| `GET` | `/customers/:id` | Admin | Detail data dan histori customer |
-| `PATCH` | `/customers/:id` | Admin | Ubah profil/password/status aktif customer |
-| `DELETE` | `/customers/:id` | Admin | Soft-delete customer |
-
-### Manajemen Video
-| Method | Endpoint | Role | Deskripsi |
-|---|---|---|---|
-| `GET` | `/videos` | All | Admin: semua video. Customer: published + access_state |
-| `POST` | `/videos` | Admin | Upload file video baru (multipart/form-data) |
-| `GET` | `/videos/:id` | All | Detail video + access state |
-| `PATCH` | `/videos/:id` | Admin | Ubah informasi/file video |
-| `DELETE` | `/videos/:id` | Admin | Soft-delete video & auto-reject request pending |
-
-### Permintaan Akses (Requests)
-| Method | Endpoint | Role | Deskripsi |
-|---|---|---|---|
-| `POST` | `/requests` | Customer | Mengajukan izin menonton video |
-| `GET` | `/requests` | All | Admin: semua request. Customer: request milik sendiri |
-| `PATCH` | `/requests/:id/approve` | Admin | Menyetujui akses dengan `duration_minutes` |
-| `PATCH` | `/requests/:id/reject` | Admin | Menolak akses dengan catatan alasan |
-| `PATCH` | `/requests/:id/cancel` | Customer | Membatalkan permintaan pending milik sendiri |
-
-### Izin Menonton (Grants)
-| Method | Endpoint | Role | Deskripsi |
-|---|---|---|---|
-| `GET` | `/grants` | Admin | Daftar seluruh izin akses berbatas waktu |
-| `GET` | `/grants/my` | Customer | Daftar izin akses milik customer sendiri |
-| `PATCH` | `/grants/:id/revoke` | Admin | Mencabut izin akses secara instan |
-| `PATCH` | `/grants/:id/extend` | Admin | Memperpanjang batas waktu akses |
-
-### Video Streaming Engine
-| Method | Endpoint | Role | Deskripsi |
-|---|---|---|---|
-| `GET` | `/stream/:videoId` | Auth | Private video streaming engine (Range `206` / `200`). Verifikasi token & grant aktif |
-
-### Administrasi & Logging
-| Method | Endpoint | Role | Deskripsi |
-|---|---|---|---|
-| `GET` | `/admin/stats` | Admin | Ringkasan metrik statistik dashboard |
-| `GET` | `/admin/audit-logs` | Admin | Catatan audit aktivitas operasional sistem |
-| `GET` | `/admin/watch-logs` | Admin | Histori log menonton dan penolakan akses |
-| `GET` | `/health` | Public | Healthcheck endpoint status server |
+> Jika `NEXT_PUBLIC_SHOW_DEMO=true` diaktifkan pada `frontend/.env.local`, halaman `/login` menampilkan daftar akun demo di atas lengkap dengan tombol **salin ke clipboard** (*copy*).
 
 ---
 
-## 8. Alur Pengujian & Acceptance Criteria
+## 15. Dokumentasi REST API
 
-Untuk menguji alur kerja lengkap sesuai kriteria tes Mediatama:
+Seluruh endpoint berada di bawah prefix `/api`. Format error standar dari `backend/src/middleware/error.ts`:
 
-1. **Login sebagai Admin:**
-   - Gunakan `admin@mediatama.test` / `Admin#12345`.
-   - Buka menu **Pelanggan**, buat akun customer baru (misal: `andi@mediatama.test`).
-   - Buka menu **Video**, klik **Unggah Video Baru**, pilih file video MP4 atau WebM.
-2. **Login sebagai Customer:**
-   - Buka tab penyamaran (Incognito) atau logout, login dengan akun customer yang baru dibuat.
-   - Buka halaman **Katalog Video**, video yang baru diunggah akan berstatus tombol **Minta Akses**.
-   - Klik **Minta Akses**, isi catatan, kirim. Status tombol langsung berubah menjadi **Menunggu Persetujuan** (disabled, tidak bisa klik ganda).
-3. **Persetujuan oleh Admin:**
-   - Kembali ke akun Admin, buka menu **Permintaan Akses** atau kartu notifikasi Dashboard.
-   - Klik tombol **Setujui**, pilih durasi preset **2 Menit (Khusus Tes)**.
-4. **Menonton dengan Batas Waktu & Countdown:**
-   - Pada browser Customer, status tombol berubah menjadi hijau **Tonton Video**.
-   - Buka halaman pemutar video, video dapat diputar dengan lancar dan seek (*HTTP Range*) berfungsi.
-   - Terlihat countdown timer berjalan mundur dari 02:00.
-5. **Verifikasi Keamanan Streaming:**
-   - Buka URL `/api/stream/[id]` pada tab baru tanpa login: Server membalas `401 Unauthorized`.
-   - Buka URL stream dengan login Customer B (yang belum memiliki izin): Server membalas `403 ACCESS_DENIED`.
-6. **Masa Berlaku Berakhir (Expired):**
-   - Setelah waktu 2 menit habis, pemutaran video langsung terhenti otomatis.
-   - Server membalas `403 ACCESS_EXPIRED`.
-   - Halaman menampilkan banner *"Akses Menonton Telah Berakhir"* serta tombol **Minta Akses Ulang**.
-7. **Pengajuan Ulang & Izin Baru:**
-   - Customer menekan tombol **Minta Akses Ulang**, permintaan baru berstatus Pending terbuat.
-   - Admin menyetujui kembali permohonan tersebut.
-   - Customer dapat menonton kembali video tersebut.
-8. **Pencabutan Akses (Revoke):**
-   - Saat customer sedang memutar video, admin membuka menu **Izin Menonton (Grants)** dan menekan **Cabut Akses**.
-   - Akses streaming customer seketika terputus dan membalas `403 ACCESS_REVOKED`.
+```json
+{
+  "error": {
+    "code": "ERROR_CODE",
+    "message": "Pesan kesalahan",
+    "details": []
+  }
+}
+```
+
+### Health Check
+| Method | Endpoint | Auth | Role | Deskripsi |
+|---|---|---|---|---|
+| `GET` | `/api/health` | Publik | — | Status server (`status`, `environment`, `timestamp`). Terpasang sebelum global API rate limiter |
+
+### Autentikasi (`/api/auth`)
+| Method | Endpoint | Auth | Role | Deskripsi |
+|---|---|---|---|---|
+| `POST` | `/api/auth/login` | Publik | — | Validasi email & password, mengembalikan `{ data: { user } }` dan menyetel JWT pada `httpOnly` cookie `token`. Dilindungi `loginRateLimiter` |
+| `POST` | `/api/auth/logout` | Cookie | Admin, Customer | Menghapus cookie `token` |
+| `GET` | `/api/auth/me` | Cookie | Admin, Customer | Mengembalikan profil pengguna yang sedang login (`{ data: { user } }`) |
+
+### Manajemen Customer (`/api/customers`)
+| Method | Endpoint | Auth | Role | Deskripsi |
+|---|---|---|---|---|
+| `GET` | `/api/customers` | Cookie | Admin | Daftar customer (`?search=&page=1&limit=10`) |
+| `POST` | `/api/customers` | Cookie | Admin | Buat customer baru (`name`, `email`, `password` min. 6 karakter) → `201` |
+| `GET` | `/api/customers/:id` | Cookie | Admin | Detail customer beserta ringkasan histori |
+| `PATCH` | `/api/customers/:id` | Cookie | Admin | Ubah `name`, `email`, `password`, atau `is_active` |
+| `DELETE` | `/api/customers/:id` | Cookie | Admin | *Soft-delete* customer (`deleted_at`) |
+
+### Manajemen Video (`/api/videos`)
+| Method | Endpoint | Auth | Role | Deskripsi |
+|---|---|---|---|---|
+| `GET` | `/api/videos` | Cookie | Admin, Customer | Daftar video (`?search=&status=&page=1&limit=10`) + `meta.max_upload_mb`. Customer hanya melihat video `published` disertai `access_state` |
+| `GET` | `/api/videos/:id` | Cookie | Admin, Customer | Detail video (Customer mendapat `access_state`, `expires_at`, `remaining_seconds`) |
+| `GET` | `/api/videos/:id/thumbnail` | Cookie | Admin, Customer | Mengembalikan thumbnail JPEG hasil ekstraksi `ffmpeg` (cache lokal di `uploads/thumbnails/`, header `Cache-Control: private, no-cache`) |
+| `POST` | `/api/videos` | Cookie | Admin | Upload video baru (`multipart/form-data`: `file`, `title`, `description`, `status`) → `201` |
+| `PATCH` | `/api/videos/:id` | Cookie | Admin | Ubah metadata dan/atau ganti file video (`multipart/form-data`) |
+| `DELETE` | `/api/videos/:id` | Cookie | Admin | *Soft-delete* video, auto-reject request `pending` terkait, dan hapus file fisik + thumbnail |
+
+### Permintaan Akses (`/api/requests`)
+| Method | Endpoint | Auth | Role | Deskripsi |
+|---|---|---|---|---|
+| `GET` | `/api/requests` | Cookie | Admin, Customer | Daftar permintaan (`?status=&page=1&limit=10`). Customer hanya melihat milik sendiri |
+| `POST` | `/api/requests` | Cookie | Customer | Ajukan akses menonton (`video_id`, `note` opsional maks. 255 karakter) → `201`. Mengembalikan `409` jika sudah ada request `pending` atau grant `active` |
+| `PATCH` | `/api/requests/:id/cancel` | Cookie | Customer | Batalkan permintaan `pending` milik sendiri |
+| `PATCH` | `/api/requests/:id/approve` | Cookie | Admin | Setujui permintaan dalam transaksi atomik (`duration_minutes`: 1–43200 atau `expires_at` ISO datetime maks. 30 hari) dan buat `access_grant` |
+| `PATCH` | `/api/requests/:id/reject` | Cookie | Admin | Tolak permintaan (`admin_note` opsional maks. 255 karakter) |
+
+### Izin Menonton (`/api/grants`)
+| Method | Endpoint | Auth | Role | Deskripsi |
+|---|---|---|---|---|
+| `GET` | `/api/grants` | Cookie | Admin | Daftar seluruh grant (`?status=active\|expired\|revoked&page=1&limit=10`) |
+| `GET` | `/api/grants/my` | Cookie | Customer | Daftar grant milik customer yang sedang login |
+| `PATCH` | `/api/grants/:id/extend` | Cookie | Admin | Perpanjang masa berlaku grant (`duration_minutes`: 1–43200) |
+| `PATCH` | `/api/grants/:id/revoke` | Cookie | Admin | Cabut grant seketika (`revoked_at`, `revoked_by`) |
+
+### Video Streaming (`/api/stream`)
+| Method | Endpoint | Auth | Role | Deskripsi |
+|---|---|---|---|---|
+| `GET` | `/api/stream/:videoId` | Cookie | Admin, Customer | Streaming video private. Mendukung header `Range: bytes=start-end` (`206 Partial Content`), full stream (`200`), atau `416` untuk range tidak valid. Customer tanpa izin aktif ditolak dengan `403` (`ACCESS_DENIED`, `ACCESS_EXPIRED`, atau `ACCESS_REVOKED`) |
+
+### Administrasi & Logging (`/api/admin`)
+| Method | Endpoint | Auth | Role | Deskripsi |
+|---|---|---|---|---|
+| `GET` | `/api/admin/stats` | Cookie | Admin | Ringkasan metrik dasbor, permintaan terbaru, dan log pemutaran terbaru |
+| `GET` | `/api/admin/audit-logs` | Cookie | Admin | Daftar audit log (`?page=1&limit=20&action=`) |
+| `GET` | `/api/admin/watch-logs` | Cookie | Admin | Daftar watch log (`?page=1&limit=20&event=start\|denied`) |
 
 ---
 
-## 9. Pengujian Otomatis (Testing)
+## 16. Mekanisme Upload & Streaming Video
 
-Proyek ini dilengkapi dengan rangkaian pengujian otomatis end-to-end menggunakan **Vitest** dan **Supertest** (berbasis `httpOnly` cookie agent, tanpa Bearer token) yang mencakup 33 skenario pengujian komprehensif:
+### Upload Video (`backend/src/middleware/upload.ts` & `videos.service.ts`)
+1. File diterima oleh Multer `diskStorage` pada field `file` dengan batas `MAX_UPLOAD_MB` (default `500 MB`), maksimal `1` file per request.
+2. Penyaringan ekstensi & MIME hanya mengizinkan `.mp4` (`video/mp4`) dan `.webm` (`video/webm`).
+3. Nama file di disk diganti dengan **UUID v4** (`crypto.randomUUID() + ext`) sehingga nama file asli pengguna tidak dipakai sebagai path disk.
+4. Setelah file tersimpan, `validateVideoMagicBytes` memeriksa *file signature* aktual (`ftyp` pada offset 4 untuk MP4, atau EBML `0x1A 0x45 0xDF 0xA3` pada offset 0 untuk WebM). Jika tidak valid atau insert database gagal, file langsung dihapus dari disk.
+5. Jika file video diganti melalui `PATCH /api/videos/:id`, file lama dan thumbnail cache-nya dihapus, serta frontend memakai query *cache-buster* `?v=<updated_at>` agar thumbnail terbaru langsung dimuat.
+
+### Streaming Video (`backend/src/modules/stream/stream.service.ts`)
+1. Endpoint `/api/stream/:videoId` dilindungi `requireAuth`.
+2. Untuk `customer`, server memeriksa status video (`published`) dan keberadaan `access_grant` yang memenuhi `starts_at <= now`, `expires_at > now`, dan `revoked_at IS NULL`.
+3. Jika tidak ditemukan grant aktif, server mencatat event `denied` ke `watch_logs` dan mengembalikan:
+   - `403 ACCESS_REVOKED` jika pernah memiliki grant yang dicabut.
+   - `403 ACCESS_EXPIRED` jika grant terakhir telah kedaluwarsa.
+   - `403 ACCESS_DENIED` jika belum pernah memiliki izin atau video berstatus `draft`.
+4. Jika valid, server mengirim stream dengan header `Accept-Ranges: bytes`, `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff`, dan `Content-Disposition: inline`.
+5. Event `start` dicatat ke `watch_logs` saat pemutaran dimulai (`start === 0` pada Range request atau full stream `200`). Stream file otomatis di-destroy jika koneksi klien terputus (`res.on('close')`).
+
+---
+
+## 17. Pengujian (Testing)
+
+Proyek ini memiliki **4 file pengujian otomatis** di `backend/tests/` menggunakan **Vitest** dan **Supertest** (menggunakan `request.agent(app)` berbasis cookie `httpOnly`):
+
+| File Test | Jumlah Skenario | Cakupan Utama |
+|---|---|---|
+| `backend/tests/auth.test.ts` | 6 | Validasi input login (`400`), kredensial salah (`401`), login cookie-only tanpa `token` di body JSON, atribut `Set-Cookie`, `/auth/me`, dan rate limit login `429` |
+| `backend/tests/business.test.ts` | 7 | RBAC Admin vs Customer, pencegahan request `pending` ganda (`409`), pembatalan & penolakan request, manajemen customer |
+| `backend/tests/stream.test.ts` | 7 | Penolakan tanpa cookie (`401`), penolakan tanpa grant (`403`), Range request `206`, invalid range `416`, pencabutan grant instan (`403 ACCESS_REVOKED`) |
+| `backend/tests/e2e-acceptance.test.ts` | 13 | Alur penerimaan 13 langkah dari pembuatan customer & upload video, request, approve, streaming, simulasi expiry langsung dengan mengubah kolom `expires_at` di MySQL, re-request, hingga revoke |
+
+### Menjalankan Pengujian
+> **Penting:** Test suite mengakses database yang terkonfigurasi pada `DATABASE_URL` di `backend/.env` dan memodifikasi data uji. Pastikan Anda menggunakan database lokal khusus pengujian (bukan database produksi).
 
 ```bash
 cd backend
 npm test
 ```
 
-### Hasil Eksekusi Test:
-```
- ✓ tests/auth.test.ts (6 tests — termasuk uji rate limit 429)
- ✓ tests/business.test.ts (7 tests)
- ✓ tests/stream.test.ts (7 tests)
- ✓ tests/e2e-acceptance.test.ts (13 tests — termasuk simulasi expires_at DB)
-
- Test Files  4 passed (4)
-      Tests  33 passed (33)
-```
-
-Semua skenario pengujian (otentikasi cookie-only, rate limiting 429, otorisasi role, proteksi range streaming, pencegahan race condition pending ganda, auto-expire berbasis database, dan pencabutan seketika) **lulus 100%**.
+*Catatan verifikasi:* Pada eksekusi terakhir terhadap database MySQL lokal sebelum dokumentasi ini disusun, seluruh **4 file test (33 skenario)** lulus (`vitest run`). Pengujian frontend otomatis (unit/E2E UI) belum tersedia pada repository ini.
 
 ---
 
-## 10. Aspek Keamanan & Batasan Teknis
+## 18. Implementasi Keamanan
 
-### Fitur Keamanan:
-- **Penyimpanan Video Private:** Seluruh file tersimpan di folder internal `backend/uploads/` yang tidak dapat diakses langsung melalui URL statis. Validasi unggahan mencakup ekstensi, MIME type, dan *magic bytes* (`ftyp` MP4 / EBML WebM).
-- **Autentikasi Cookie `httpOnly` Murni:** Token JWT **tidak pernah** dikirim melalui body JSON response dan tidak disimpan di `localStorage`. Server mengirim token hanya lewat cookie `httpOnly`, `SameSite=Lax`, `Path=/`, `Secure` (di produksi), dan `requireAuth` hanya membaca cookie tersebut.
-- **Proteksi Path Traversal:** File yang diunggah diberi nama acak UUID v4 di disk, menghilangkan risiko eksploitasi nama file.
-- **Validasi Input Ketat:** Semua parameter request divalidasi menggunakan skema Zod.
-- **Rate Limiting:** Proteksi brute-force pada `POST /api/auth/login` dibatasi **maksimal 10 percobaan per 15 menit per kombinasi IP + email** (mengembalikan `429 Too Many Requests`), ditambah rate limiter API global (300 req/menit per IP).
+Mekanisme keamanan yang benar-benar diterapkan di source code:
 
-### Batasan Teknis, Asumsi & Catatan Audit Dependency:
-- **Transcoding & DRM:** Sesuai batasan PRD (*out of scope*), sistem tidak menerapkan enkripsi Widevine/FairPlay DRM. Pengguna yang memiliki hak akses aktif secara teknis tetap dapat merekam layar (*screen recording*). Proteksi difokuskan pada otorisasi akses server, auditability, dan pemutusan koneksi streaming berbatas waktu.
-- **Zona Waktu:** Seluruh stempel waktu (*timestamp*) disimpan dalam format UTC di database dan API, kemudian dikonversi secara lokal ke waktu browser pengguna (WIB/Asia-Jakarta).
-- **Catatan `npm audit`:** Paket kritis yang aman di-patch sudah diperbarui (`multer@2.5.0`, `next@14.2.35`, `eslint-config-next@14.2.35`). Advisory `npm audit` yang tersisa (upgrade major ke `next@16`, `zod@4`, dan `vitest@5`) **sengaja tidak di-upgrade major** untuk menjaga stabilitas kompatibilitas React 18 / Next.js 14 App Router / Radix UI tanpa *breaking changes*.
+- **Password Hashing:** `bcryptjs` dengan cost factor `12` (`auth.service.ts`, `customers.service.ts`, `seed.ts`).
+- **Autentikasi JWT Cookie `httpOnly`:** Token JWT (`HS256`) dikirim hanya lewat cookie `token` dengan opsi `httpOnly: true`, `sameSite: 'lax'`, `path: '/'`, `maxAge: 8 jam`, `secure: env.NODE_ENV === 'production'`, dan `domain` opsional (`auth.controller.ts`). Token tidak disertakan di body JSON response dan `requireAuth` hanya membaca `req.cookies?.token` tanpa fallback `Authorization: Bearer`.
+- **Verifikasi Pengguna Aktif pada Setiap Request:** `requireAuth` memverifikasi signature JWT sekaligus mengecek ke database bahwa user belum di-soft-delete (`deleted_at: null`) dan masih aktif (`is_active: true`).
+- **Rate Limiting (`rateLimit.ts`):**
+  - `loginRateLimiter` pada `POST /api/auth/login`: maksimal **10 percobaan per 15 menit per kombinasi IP + email** (mengembalikan `429 TOO_MANY_REQUESTS`).
+  - `apiRateLimiter` pada `/api`: maksimal **300 request per menit per IP** (dinonaktifkan saat `NODE_ENV=test`).
+- **Security Headers & CORS (`app.ts`):** Menggunakan `helmet` (dengan `crossOriginResourcePolicy: 'cross-origin'` untuk kebutuhan media streaming), whitelist `CORS_ORIGIN` dengan `credentials: true`, serta pemeriksaan header `Origin`/`Referer` untuk request mutasi (`POST`, `PATCH`, `PUT`, `DELETE`) saat `NODE_ENV=production`.
+- **Proteksi Upload & Penyimpanan Private:** Validasi ekstensi, MIME type, dan *magic bytes* file; penamaan file acak UUID v4; penyimpanan di luar folder publik Next.js (`backend/uploads/`).
+- **Validasi Input & Error Handling:** Validasi skema Zod di seluruh modul; global error handler menyembunyikan detail error internal saat `NODE_ENV=production` dan menerjemahkan error Prisma (`P2002`, `P2025`) agar tidak membocorkan informasi skema database.
 
 ---
 
-## Tim Pengembang & Kontak
+## 19. Keterbatasan & Catatan Teknis
 
-Dikerjakan sebagai pemenuhan **Technical Test Web Developer PT Mediatama Kreasi Informatika**.
-- Email: [mediatama.klodran@gmail.com](mailto:mediatama.klodran@gmail.com)
+- **Tanpa DRM / Anti-Screen-Recording:** Sistem tidak mengimplementasikan enkripsi DRM (Widevine/FairPlay) atau transcoding HLS/DASH. Proteksi difokuskan pada otorisasi akses berbatas waktu di sisi server, penyimpanan private, dan pencatatan log pemutaran.
+- **Next.js Edge Middleware (`frontend/src/middleware.ts`):** Middleware frontend hanya membaca payload `role` dan `exp` dari cookie JWT untuk redirect UX antar rute `/admin/*` dan `/customer/*`. Verifikasi tanda tangan kriptografis JWT dan status aktif user dilakukan oleh Express backend pada setiap panggilan API.
+- **Ketergantungan `ffmpeg` untuk Thumbnail:** Ekstraksi thumbnail (`GET /api/videos/:id/thumbnail`) memanggil biner `ffmpeg` melalui `execFile`. Jika `ffmpeg` tidak terpasang di host, fitur upload & pemutaran video tetap berjalan normal, namun thumbnail otomatis akan fallback ke ikon placeholder di UI.
+- **Validasi Origin CSRF:** Pemeriksaan `Origin`/`Referer` pada `backend/src/app.ts` hanya aktif saat `NODE_ENV=production`.
+- **Rate Limiter In-Memory:** `express-rate-limit` menggunakan *memory store* bawaan (cocok untuk single-instance; untuk multi-instance/cluster diperlukan external store seperti Redis).
+- **Dependensi `npm audit`:** Paket dengan advisory yang kompatibel pada minor/patch telah diperbarui (`multer@2.5.0`, `next@14.2.35`, `eslint-config-next@14.2.35`). Upgrade major lintas generasi (`next@16`, `zod@4`, `vitest@5`) sengaja tidak dilakukan guna menjaga kompatibilitas React 18 dan ekosistem Next.js 14.
+
+---
+
+## 20. Lisensi & Penggunaan
+
+Repository ini **belum menyertakan file `LICENSE`**. Seluruh kode sumber dan dokumentasi di dalamnya disusun untuk keperluan evaluasi *technical assessment* dan pembelajaran; penggunaan di luar konteks evaluasi memerlukan izin dari pembuat proyek.
+
+---
+
+## 21. Informasi Technical Assessment
+
+- **Proyek:** VIMA — Video Access Management System
+- **Tujuan:** Technical Test Web Developer — CV Mediatama Solo
+- **Repository:** `https://github.com/mabrsyd/vima-video-access-management`

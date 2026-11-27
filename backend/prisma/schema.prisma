@@ -30,7 +30,7 @@ enum WatchEvent {
 }
 
 model User {
-  id            BigInt    @id @default(autoincrement())
+  id            BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
   name          String    @db.VarChar(100)
   email         String    @unique @db.VarChar(150)
   password_hash String    @db.VarChar(255)
@@ -54,7 +54,7 @@ model User {
 }
 
 model Video {
-  id            BigInt      @id @default(autoincrement())
+  id            BigInt      @id @default(autoincrement()) @db.UnsignedBigInt
   title         String      @db.VarChar(150)
   description   String?     @db.Text
   file_name     String      @db.VarChar(255)
@@ -79,7 +79,7 @@ model Video {
 }
 
 model AccessRequest {
-  id           BigInt        @id @default(autoincrement())
+  id           BigInt        @id @default(autoincrement()) @db.UnsignedBigInt
   user_id      BigInt        @db.UnsignedBigInt
   video_id     BigInt        @db.UnsignedBigInt
   status       RequestStatus @default(pending)
@@ -105,7 +105,7 @@ model AccessRequest {
 }
 
 model AccessGrant {
-  id         BigInt    @id @default(autoincrement())
+  id         BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
   request_id BigInt    @unique @db.UnsignedBigInt
   user_id    BigInt    @db.UnsignedBigInt
   video_id   BigInt    @db.UnsignedBigInt
@@ -133,7 +133,7 @@ model AccessGrant {
 }
 
 model WatchLog {
-  id         BigInt     @id @default(autoincrement())
+  id         BigInt     @id @default(autoincrement()) @db.UnsignedBigInt
   grant_id   BigInt?    @db.UnsignedBigInt
   user_id    BigInt     @db.UnsignedBigInt
   video_id   BigInt     @db.UnsignedBigInt
@@ -153,7 +153,7 @@ model WatchLog {
 }
 
 model AuditLog {
-  id          BigInt   @id @default(autoincrement())
+  id          BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
   actor_id    BigInt?  @db.UnsignedBigInt
   action      String   @db.VarChar(50)
   entity_type String   @db.VarChar(30)

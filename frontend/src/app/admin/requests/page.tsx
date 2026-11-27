@@ -34,7 +34,11 @@ const DURATION_OPTIONS = [
   { label: '1 Jam', value: 60 },
   { label: '24 Jam', value: 1440 },
   { label: '7 Hari', value: 10080 },
+  { label: 'Kustom...', value: -1 },
 ];
+
+type CustomUnit = 'minutes' | 'hours' | 'days';
+const PENDING_PAGE_SIZE = 5;
 
 export default function AdminAccessConsolePage() {
   const searchParams = useSearchParams();
@@ -44,7 +48,12 @@ export default function AdminAccessConsolePage() {
 
   // Pending requests (priority banner)
   const [pendingRequests, setPendingRequests] = useState<any[]>([]);
+  const [pendingSearch, setPendingSearch] = useState('');
+  const [pendingPage, setPendingPage] = useState(1);
   const [rowDurations, setRowDurations] = useState<Record<number, number>>({});
+  const [customDurations, setCustomDurations] = useState<
+    Record<number, { value: string; unit: CustomUnit }>
+  >({});
   const [actionLoading, setActionLoading] = useState<number | null>(null);
 
   // History requests
@@ -75,7 +84,7 @@ export default function AdminAccessConsolePage() {
 
   const fetchPending = async () => {
     try {
-      const res = await apiRequest('/api/requests?status=pending&page=1&limit=50');
+      const res = await apiRequest('/api/requests?status=pending&page=1&limit=100');
       setPendingRequests(res.data || []);
     } catch (err) {
       console.error(err);
@@ -150,14 +159,30 @@ export default function AdminAccessConsolePage() {
   }, []);
 
   const handleInlineApprove = async (item: any) => {
-    const duration = rowDurations[item.id] ?? 1440;
+    const selected = rowDurations[item.id] ?? 1440;
+    let duration = selected;
+    let label = DURATION_OPTIONS.find((d) => d.value === selected)?.label || `${selected} menit`;
+
+    if (selected === -1) {
+      const cfg = customDurations[item.id] || { value: '30', unit: 'minutes' as CustomUnit };
+      const num = Number(cfg.value);
+      const mult = cfg.unit === 'days' ? 1440 : cfg.unit === 'hours' ? 60 : 1;
+      const computed = Math.round(num * mult);
+      if (!Number.isFinite(num) || computed < 1 || computed > 43200) {
+        toast.error('Durasi kustom tidak valid', 'Masukkan durasi antara 1 menit hingga 30 hari.');
+        return;
+      }
+      duration = computed;
+      const unitLabel = cfg.unit === 'days' ? 'Hari' : cfg.unit === 'hours' ? 'Jam' : 'Menit';
+      label = `${num} ${unitLabel}`;
+    }
+
     setActionLoading(item.id);
     try {
       await apiRequest(`/api/requests/${item.id}/approve`, {
         method: 'PATCH',
         body: JSON.stringify({ duration_minutes: duration }),
       });
-      const label = DURATION_OPTIONS.find((d) => d.value === duration)?.label || `${duration} menit`;
       toast.success('Permintaan disetujui', `Izin diberikan selama ${label}.`);
       await Promise.all([fetchPending(), fetchRequestsHistory(), fetchGrants()]);
     } catch (err: any) {
@@ -218,6 +243,24 @@ export default function AdminAccessConsolePage() {
       setIsRevoking(false);
     }
   };
+
+  const filteredPending = pendingSearch.trim()
+    ? pendingRequests.filter((r) => {
+        const q = pendingSearch.toLowerCase();
+        return (
+          (r.user?.name || '').toLowerCase().includes(q) ||
+          (r.user?.email || '').toLowerCase().includes(q) ||
+          (r.video?.title || '').toLowerCase().includes(q)
+        );
+      })
+    : pendingRequests;
+
+  const pendingTotalPages = Math.max(1, Math.ceil(filteredPending.length / PENDING_PAGE_SIZE));
+  const safePendingPage = Math.min(pendingPage, pendingTotalPages);
+  const paginatedPending = filteredPending.slice(
+    (safePendingPage - 1) * PENDING_PAGE_SIZE,
+    safePendingPage * PENDING_PAGE_SIZE
+  );
 
   const filteredHistory = reqSearch.trim()
     ? requests.filter((r) => {
@@ -281,81 +324,197 @@ export default function AdminAccessConsolePage() {
           {/* Priority Pending Queue */}
           {pendingRequests.length > 0 && (
             <div className="rounded-[12px] border border-amber-200 bg-white overflow-hidden">
-              <div className="px-5 py-3 bg-[#FFFBEB] border-b border-amber-200/80 flex items-center justify-between">
+              <div className="px-5 py-3 bg-[#FFFBEB] border-b border-amber-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                 <div className="flex items-center gap-2 text-xs font-semibold text-[#92400E]">
-                  <AlertCircle className="w-4 h-4 text-[#D97706]" />
+                  <AlertCircle className="w-4 h-4 text-[#D97706] shrink-0" />
                   <span>Menunggu Tinjauan ({pendingRequests.length})</span>
+                  <span className="text-[11px] font-mono font-normal text-[#92400E]/75 hidden md:inline">
+                    · Prioritas Tertinggi
+                  </span>
                 </div>
-                <span className="text-[11px] font-mono text-[#92400E]/80">Prioritas Tertinggi</span>
+
+                {pendingRequests.length > 3 && (
+                  <div className="relative w-full sm:w-60">
+                    <Search className="w-3.5 h-3.5 text-[#92400E]/60 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Input
+                      type="text"
+                      value={pendingSearch}
+                      onChange={(e) => {
+                        setPendingSearch(e.target.value);
+                        setPendingPage(1);
+                      }}
+                      placeholder="Filter antrean menunggu..."
+                      aria-label="Filter antrean menunggu"
+                      className="h-8 pl-8 text-xs bg-white border-amber-200"
+                    />
+                  </div>
+                )}
               </div>
 
               <div className="divide-y divide-[#E2E8F0]">
-                {pendingRequests.map((req) => (
-                  <div
-                    key={req.id}
-                    className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-semibold text-[#0F172A]">
-                          {req.video?.title || 'Video'}
-                        </span>
-                        <span className="text-xs text-[#64748B]">
-                          · {req.user?.name}{' '}
-                          <span className="font-mono">({req.user?.email})</span>
-                        </span>
-                        <span className="text-[11px] font-mono text-[#64748B]">
-                          #REQ-{String(req.id).padStart(4, '0')}
-                        </span>
-                      </div>
-                      {req.note && (
-                        <p className="text-xs text-[#64748B] mt-1.5 italic">
-                          &ldquo;{req.note}&rdquo;
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <select
-                        aria-label={`Durasi akses untuk ${req.user?.name}`}
-                        value={rowDurations[req.id] ?? 1440}
-                        onChange={(e) =>
-                          setRowDurations((prev) => ({ ...prev, [req.id]: Number(e.target.value) }))
-                        }
-                        className="h-9 rounded-[8px] border border-[#E2E8F0] bg-white px-2.5 text-xs font-medium text-[#0F172A] focus:outline-none focus:border-[#4F46E5]"
-                      >
-                        {DURATION_OPTIONS.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
-
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={actionLoading === req.id}
-                        onClick={() => {
-                          setRejectModalItem(req);
-                          setAdminNote('');
-                        }}
-                        className="h-9 px-3.5 text-xs text-[#DC2626] border-red-200 hover:bg-red-50"
-                      >
-                        Tolak
-                      </Button>
-
-                      <Button
-                        size="sm"
-                        disabled={actionLoading === req.id}
-                        onClick={() => handleInlineApprove(req)}
-                        className="h-9 px-4 text-xs bg-[#4F46E5] hover:bg-[#4338CA] text-white"
-                      >
-                        {actionLoading === req.id ? 'Memproses...' : 'Setujui'}
-                      </Button>
-                    </div>
+                {paginatedPending.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-[#64748B]">
+                    Tidak ada permintaan menunggu yang cocok dengan pencarian.
                   </div>
-                ))}
+                ) : (
+                  paginatedPending.map((req) => {
+                    const selectedDur = rowDurations[req.id] ?? 1440;
+                    const customCfg = customDurations[req.id] || {
+                      value: '30',
+                      unit: 'minutes' as CustomUnit,
+                    };
+                    return (
+                      <div
+                        key={req.id}
+                        className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-semibold text-[#0F172A]">
+                              {req.video?.title || 'Video'}
+                            </span>
+                            <span className="text-xs text-[#64748B]">
+                              · {req.user?.name}{' '}
+                              <span className="font-mono">({req.user?.email})</span>
+                            </span>
+                            <span className="text-[11px] font-mono text-[#64748B]">
+                              #REQ-{String(req.id).padStart(4, '0')}
+                            </span>
+                          </div>
+                          {req.note && (
+                            <p className="text-xs text-[#64748B] mt-1.5 italic">
+                              &ldquo;{req.note}&rdquo;
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <select
+                            aria-label={`Durasi akses untuk ${req.user?.name}`}
+                            value={selectedDur}
+                            onChange={(e) =>
+                              setRowDurations((prev) => ({
+                                ...prev,
+                                [req.id]: Number(e.target.value),
+                              }))
+                            }
+                            className="h-9 rounded-[8px] border border-[#E2E8F0] bg-white px-2.5 text-xs font-medium text-[#0F172A] focus:outline-none focus:border-[#4F46E5]"
+                          >
+                            {DURATION_OPTIONS.map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+
+                          {selectedDur === -1 && (
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="number"
+                                min={1}
+                                max={
+                                  customCfg.unit === 'days'
+                                    ? 30
+                                    : customCfg.unit === 'hours'
+                                    ? 720
+                                    : 43200
+                                }
+                                value={customCfg.value}
+                                onChange={(e) =>
+                                  setCustomDurations((prev) => ({
+                                    ...prev,
+                                    [req.id]: { ...customCfg, value: e.target.value },
+                                  }))
+                                }
+                                aria-label="Nilai durasi kustom"
+                                className="h-9 w-20 rounded-[8px] border border-[#E2E8F0] bg-white px-2.5 text-xs font-mono text-[#0F172A] focus:outline-none focus:border-[#4F46E5]"
+                              />
+                              <select
+                                aria-label="Satuan durasi kustom"
+                                value={customCfg.unit}
+                                onChange={(e) =>
+                                  setCustomDurations((prev) => ({
+                                    ...prev,
+                                    [req.id]: {
+                                      ...customCfg,
+                                      unit: e.target.value as CustomUnit,
+                                    },
+                                  }))
+                                }
+                                className="h-9 rounded-[8px] border border-[#E2E8F0] bg-white px-2 text-xs font-medium text-[#0F172A] focus:outline-none focus:border-[#4F46E5]"
+                              >
+                                <option value="minutes">Menit</option>
+                                <option value="hours">Jam</option>
+                                <option value="days">Hari</option>
+                              </select>
+                            </div>
+                          )}
+
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={actionLoading === req.id}
+                            onClick={() => {
+                              setRejectModalItem(req);
+                              setAdminNote('');
+                            }}
+                            className="h-9 px-3.5 text-xs text-[#DC2626] border-red-200 hover:bg-red-50"
+                          >
+                            Tolak
+                          </Button>
+
+                          <Button
+                            size="sm"
+                            disabled={actionLoading === req.id}
+                            onClick={() => handleInlineApprove(req)}
+                            className="h-9 px-4 text-xs bg-[#4F46E5] hover:bg-[#4338CA] text-white"
+                          >
+                            {actionLoading === req.id ? 'Memproses...' : 'Setujui'}
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
               </div>
+
+              {pendingTotalPages > 1 && (
+                <div className="px-5 py-3 bg-[#FFFBEB]/60 border-t border-amber-200/70 flex items-center justify-between text-xs text-[#92400E]">
+                  <span>
+                    Menampilkan{' '}
+                    <strong>{(safePendingPage - 1) * PENDING_PAGE_SIZE + 1}</strong>–
+                    <strong>
+                      {Math.min(safePendingPage * PENDING_PAGE_SIZE, filteredPending.length)}
+                    </strong>{' '}
+                    dari <strong>{filteredPending.length}</strong> antrean
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={safePendingPage <= 1}
+                      onClick={() => setPendingPage((p) => Math.max(1, p - 1))}
+                      className="h-7 w-7 p-0 bg-white border-amber-200"
+                      aria-label="Halaman antrean sebelumnya"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                    </Button>
+                    <span className="font-mono px-1">
+                      {safePendingPage}/{pendingTotalPages}
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={safePendingPage >= pendingTotalPages}
+                      onClick={() => setPendingPage((p) => Math.min(pendingTotalPages, p + 1))}
+                      className="h-7 w-7 p-0 bg-white border-amber-200"
+                      aria-label="Halaman antrean berikutnya"
+                    >
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </Button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -730,6 +889,20 @@ export default function AdminAccessConsolePage() {
                 {p.label}
               </button>
             ))}
+          </div>
+          <div className="pt-1">
+            <label htmlFor="extend-custom-minutes" className="block text-xs font-medium text-[#64748B] mb-1.5">
+              Atau masukkan durasi kustom (menit, maks. 43200):
+            </label>
+            <Input
+              id="extend-custom-minutes"
+              type="number"
+              min={1}
+              max={43200}
+              value={extendMinutes}
+              onChange={(e) => setExtendMinutes(Math.max(1, Number(e.target.value) || 1))}
+              className="h-9 text-xs font-mono"
+            />
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setExtendItem(null)}>

@@ -25,7 +25,7 @@ INSERT INTO users (id, name, email, password_hash, role, is_active, created_at, 
 
 -- 2. Insert Videos
 INSERT INTO videos (id, title, description, file_name, original_name, mime_type, size_bytes, duration_sec, status, created_by, created_at, updated_at) VALUES
-(1, 'Company Profile Mediatama 2026', 'Pengenalan profil perusahaan, visi, misi, dan portofolio solusi teknologi informasi PT Mediatama.', 'seed-sample-video-1.mp4', 'company-profile-mediatama.mp4', 'video/mp4', 40, 180, 'published', 1, NOW(), NOW()),
+(1, 'Company Profile Mediatama 2026', 'Pengenalan profil perusahaan, visi, misi, dan portofolio solusi teknologi informasi CV Mediatama Solo.', 'seed-sample-video-1.mp4', 'company-profile-mediatama.mp4', 'video/mp4', 40, 180, 'published', 1, NOW(), NOW()),
 (2, 'Tutorial & Onboarding Sistem VIMA', 'Panduan lengkap penggunaan fitur video access management system, alur persetujuan, dan pemutaran video.', 'seed-sample-video-2.mp4', 'tutorial-sistem-vima.mp4', 'video/mp4', 40, 240, 'published', 1, NOW(), NOW());
 
 -- 3. Insert Access Requests

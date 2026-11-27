@@ -57,8 +57,15 @@ export function formatDuration(seconds: number | null | undefined): string {
 export function getVideoThumbnail(video: {
   id?: number | string;
   thumbnail_url?: string | null;
+  updated_at?: string | Date | null;
+  file_name?: string | null;
 }): string {
   if (video?.thumbnail_url) return video.thumbnail_url;
   if (!video?.id) return '';
-  return `/api/videos/${video.id}/thumbnail`;
+  const version = video.updated_at
+    ? new Date(video.updated_at).getTime()
+    : video.file_name || '';
+  return version
+    ? `/api/videos/${video.id}/thumbnail?v=${encodeURIComponent(String(version))}`
+    : `/api/videos/${video.id}/thumbnail`;
 }

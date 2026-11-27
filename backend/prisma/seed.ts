@@ -81,7 +81,7 @@ async function main() {
   const video1 = await prisma.video.create({
     data: {
       title: 'Company Profile Mediatama 2026',
-      description: 'Pengenalan profil perusahaan, visi, misi, dan portofolio solusi teknologi informasi PT Mediatama.',
+      description: 'Pengenalan profil perusahaan, visi, misi, dan portofolio solusi teknologi informasi CV Mediatama Solo.',
       file_name: file1Name,
       original_name: 'company-profile-mediatama.mp4',
       mime_type: 'video/mp4',

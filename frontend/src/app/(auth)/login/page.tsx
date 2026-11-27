@@ -271,7 +271,7 @@ export default function LoginPage() {
             )}
 
             <p className="mt-7 text-center text-[11px] text-[#94A3B8]/80">
-              &copy; {new Date().getFullYear()} PT Mediatama Kreasi Informatika
+              &copy; {new Date().getFullYear()} CV Mediatama Solo
             </p>
           </div>
         </div>

@@ -33,13 +33,19 @@ const DURATION_OPTIONS = [
   { label: '1 Jam', value: 60 },
   { label: '24 Jam', value: 1440 },
   { label: '7 Hari', value: 10080 },
+  { label: 'Kustom...', value: -1 },
 ];
+
+type CustomUnit = 'minutes' | 'hours' | 'days';
 
 export default function AdminDashboardPage() {
   const [stats, setStats] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState<number | null>(null);
   const [rowDurations, setRowDurations] = useState<Record<number, number>>({});
+  const [customDurations, setCustomDurations] = useState<
+    Record<number, { value: string; unit: CustomUnit }>
+  >({});
 
   // Reject modal (with optional reason)
   const [rejectModalReq, setRejectModalReq] = useState<any>(null);
@@ -62,14 +68,30 @@ export default function AdminDashboardPage() {
   }, []);
 
   const handleInlineApprove = async (req: any) => {
-    const duration = rowDurations[req.id] ?? 1440;
+    const selected = rowDurations[req.id] ?? 1440;
+    let duration = selected;
+    let label = DURATION_OPTIONS.find((d) => d.value === selected)?.label || `${selected} menit`;
+
+    if (selected === -1) {
+      const cfg = customDurations[req.id] || { value: '30', unit: 'minutes' as CustomUnit };
+      const num = Number(cfg.value);
+      const mult = cfg.unit === 'days' ? 1440 : cfg.unit === 'hours' ? 60 : 1;
+      const computed = Math.round(num * mult);
+      if (!Number.isFinite(num) || computed < 1 || computed > 43200) {
+        toast.error('Durasi kustom tidak valid', 'Masukkan durasi antara 1 menit hingga 30 hari.');
+        return;
+      }
+      duration = computed;
+      const unitLabel = cfg.unit === 'days' ? 'Hari' : cfg.unit === 'hours' ? 'Jam' : 'Menit';
+      label = `${num} ${unitLabel}`;
+    }
+
     setActionLoading(req.id);
     try {
       await apiRequest(`/api/requests/${req.id}/approve`, {
         method: 'PATCH',
         body: JSON.stringify({ duration_minutes: duration }),
       });
-      const label = DURATION_OPTIONS.find((d) => d.value === duration)?.label || `${duration} menit`;
       toast.success('Permintaan disetujui', `Akses diberikan selama ${label}.`);
       await fetchStats();
     } catch (err: any) {
@@ -213,8 +235,11 @@ export default function AdminDashboardPage() {
           </div>
 
           <div className="divide-y divide-[#E2E8F0]">
-            {/* Priority Pending Rows with Inline Duration + Approve/Reject */}
-            {pendingRequests.map((req: any) => (
+            {/* Priority Pending Rows (max 3 on dashboard) with Inline Duration + Approve/Reject */}
+            {pendingRequests.slice(0, 3).map((req: any) => {
+              const selectedDur = rowDurations[req.id] ?? 1440;
+              const customCfg = customDurations[req.id] || { value: '30', unit: 'minutes' as CustomUnit };
+              return (
               <div key={req.id} className="p-5 bg-[#FFFBEB]/60 space-y-3">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
@@ -237,13 +262,13 @@ export default function AdminDashboardPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <label htmlFor={`dash-dur-${req.id}`} className="text-xs text-[#64748B]">
                       Durasi:
                     </label>
                     <select
                       id={`dash-dur-${req.id}`}
-                      value={rowDurations[req.id] ?? 1440}
+                      value={selectedDur}
                       onChange={(e) =>
                         setRowDurations((prev) => ({ ...prev, [req.id]: Number(e.target.value) }))
                       }
@@ -255,6 +280,40 @@ export default function AdminDashboardPage() {
                         </option>
                       ))}
                     </select>
+
+                    {selectedDur === -1 && (
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min={1}
+                          max={customCfg.unit === 'days' ? 30 : customCfg.unit === 'hours' ? 720 : 43200}
+                          value={customCfg.value}
+                          onChange={(e) =>
+                            setCustomDurations((prev) => ({
+                              ...prev,
+                              [req.id]: { ...customCfg, value: e.target.value },
+                            }))
+                          }
+                          aria-label="Nilai durasi kustom"
+                          className="h-9 w-20 rounded-[8px] border border-[#E2E8F0] bg-white px-2.5 text-xs font-mono text-[#0F172A] focus:outline-none focus:border-[#4F46E5]"
+                        />
+                        <select
+                          aria-label="Satuan durasi kustom"
+                          value={customCfg.unit}
+                          onChange={(e) =>
+                            setCustomDurations((prev) => ({
+                              ...prev,
+                              [req.id]: { ...customCfg, unit: e.target.value as CustomUnit },
+                            }))
+                          }
+                          className="h-9 rounded-[8px] border border-[#E2E8F0] bg-white px-2 text-xs font-medium text-[#0F172A] focus:outline-none focus:border-[#4F46E5]"
+                        >
+                          <option value="minutes">Menit</option>
+                          <option value="hours">Jam</option>
+                          <option value="days">Hari</option>
+                        </select>
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-2">
@@ -281,7 +340,17 @@ export default function AdminDashboardPage() {
                   </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
+
+            {(stats?.totalPendingRequests || pendingRequests.length) > 3 && (
+              <Link
+                href="/admin/requests"
+                className="block px-5 py-3 bg-[#FFFBEB] text-center text-xs font-semibold text-[#92400E] hover:bg-amber-100/70 transition-colors"
+              >
+                +{(stats?.totalPendingRequests || pendingRequests.length) - 3} permintaan menunggu lainnya — Kelola semua di Akses &amp; Izin →
+              </Link>
+            )}
 
             {/* Recent Decided Requests */}
             {decidedRequests.map((req: any) => (

@@ -28,6 +28,9 @@ export default function WatchVideoPage() {
   const [video, setVideo] = useState<any>(null);
   const [expiresAtMs, setExpiresAtMs] = useState<number | null>(null);
   const [remainingSeconds, setRemainingSeconds] = useState<number>(0);
+  const [accessState, setAccessState] = useState<
+    'active' | 'none' | 'pending' | 'rejected' | 'expired' | 'revoked'
+  >('none');
   const [isExpired, setIsExpired] = useState<boolean>(false);
   const [expiredReason, setExpiredReason] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -46,15 +49,28 @@ export default function WatchVideoPage() {
       const v = res.data;
       setVideo(v);
 
-      if (v.access_state !== 'active') {
+      const state = (v.access_state || 'none') as
+        | 'active'
+        | 'none'
+        | 'pending'
+        | 'rejected'
+        | 'expired'
+        | 'revoked';
+      setAccessState(state);
+
+      if (state !== 'active') {
         setIsExpired(true);
         setRemainingSeconds(0);
-        if (v.access_state === 'expired') {
-          setExpiredReason('Masa izin menonton video ini telah kedaluwarsa.');
-        } else if (v.access_state === 'rejected') {
-          setExpiredReason('Permintaan akses Anda untuk video ini telah ditolak.');
+        if (state === 'expired') {
+          setExpiredReason('Masa izin menonton video ini telah habis. Anda dapat mengajukan permintaan akses ulang.');
+        } else if (state === 'revoked') {
+          setExpiredReason('Izin menonton Anda untuk video ini telah dicabut oleh administrator.');
+        } else if (state === 'pending') {
+          setExpiredReason('Permohonan akses Anda untuk video ini sedang menunggu persetujuan administrator.');
+        } else if (state === 'rejected') {
+          setExpiredReason('Permintaan akses Anda sebelumnya ditolak oleh administrator. Anda dapat mengajukan ulang.');
         } else {
-          setExpiredReason('Anda belum memiliki izin menonton yang disetujui untuk video ini.');
+          setExpiredReason('Anda belum mengajukan permohonan akses untuk video ini. Ajukan izin terlebih dahulu agar admin dapat menyetujuinya.');
         }
       } else {
         setIsExpired(false);
@@ -66,6 +82,7 @@ export default function WatchVideoPage() {
         setRemainingSeconds(Math.max(0, Math.floor((targetMs - Date.now()) / 1000)));
       }
     } catch (err: any) {
+      setAccessState('none');
       setIsExpired(true);
       setExpiredReason(err.message || 'Tidak dapat memuat informasi izin akses video.');
     } finally {
@@ -84,6 +101,7 @@ export default function WatchVideoPage() {
       const next = Math.max(0, Math.floor((expiresAtMs - Date.now()) / 1000));
       setRemainingSeconds(next);
       if (next <= 0) {
+        setAccessState('expired');
         setIsExpired(true);
         setExpiredReason('Masa izin menonton telah berakhir.');
         if (videoRef.current) {
@@ -97,12 +115,29 @@ export default function WatchVideoPage() {
     return () => clearInterval(timer);
   }, [isExpired, expiresAtMs]);
 
-  const handleVideoError = () => {
+  const handleVideoError = async () => {
     if (videoRef.current) {
       videoRef.current.pause();
     }
-    setIsExpired(true);
-    setExpiredReason('Masa izin menonton telah berakhir atau dicabut.');
+    try {
+      const res = await apiRequest(`/api/videos/${videoId}`);
+      const state = res.data?.access_state || 'expired';
+      setAccessState(state);
+      setIsExpired(true);
+      if (state === 'revoked') {
+        setExpiredReason('Izin menonton Anda untuk video ini telah dicabut oleh administrator.');
+      } else if (state === 'expired') {
+        setExpiredReason('Masa izin menonton telah berakhir.');
+      } else if (state === 'none') {
+        setExpiredReason('Anda belum memiliki izin menonton untuk video ini.');
+      } else {
+        setExpiredReason('Pemutaran video tidak dapat dilanjutkan.');
+      }
+    } catch {
+      setAccessState('revoked');
+      setIsExpired(true);
+      setExpiredReason('Masa izin menonton telah berakhir atau dicabut.');
+    }
   };
 
   const handleRequestAgain = async (e: React.FormEvent) => {
@@ -137,8 +172,63 @@ export default function WatchVideoPage() {
     );
   }
 
+  const accessMeta = {
+    none: {
+      pill: 'Belum Ada Izin',
+      badge: 'Belum Ada Izin',
+      badgeVariant: 'cancelled-dark' as const,
+      dotClass: 'bg-[#94A3B8]',
+      pillClass: 'text-[#CBD5E1] border-[#334155] bg-[#1E293B]',
+      heading: 'Anda Belum Memiliki Izin Menonton',
+      cta: 'Ajukan Akses Menonton',
+      dialogTitle: 'Ajukan Akses Menonton',
+    },
+    pending: {
+      pill: 'Menunggu Persetujuan',
+      badge: 'Menunggu',
+      badgeVariant: 'pending-dark' as const,
+      dotClass: 'status-dot-pending',
+      pillClass: 'text-[#F59E0B] border-[#F59E0B]/40 bg-[#F59E0B]/15',
+      heading: 'Permintaan Akses Sedang Ditinjau',
+      cta: '',
+      dialogTitle: 'Ajukan Akses Menonton',
+    },
+    rejected: {
+      pill: 'Akses Ditolak',
+      badge: 'Ditolak',
+      badgeVariant: 'rejected-dark' as const,
+      dotClass: 'status-dot-expired',
+      pillClass: 'text-[#EF4444] border-[#EF4444]/40 bg-[#EF4444]/15',
+      heading: 'Permintaan Akses Ditolak',
+      cta: 'Ajukan Akses Ulang',
+      dialogTitle: 'Ajukan Akses Ulang',
+    },
+    revoked: {
+      pill: 'Akses Dicabut',
+      badge: 'Dicabut',
+      badgeVariant: 'revoked-dark' as const,
+      dotClass: 'status-dot-expired',
+      pillClass: 'text-[#EF4444] border-[#EF4444]/40 bg-[#EF4444]/15',
+      heading: 'Izin Menonton Telah Dicabut',
+      cta: 'Minta Akses Ulang',
+      dialogTitle: 'Minta Akses Ulang',
+    },
+    expired: {
+      pill: 'Akses Berakhir',
+      badge: 'Kedaluwarsa',
+      badgeVariant: 'expired-dark' as const,
+      dotClass: 'status-dot-expired',
+      pillClass: 'text-[#EF4444] border-[#EF4444]/40 bg-[#EF4444]/15',
+      heading: 'Masa Izin Menonton Telah Berakhir',
+      cta: 'Minta Akses Ulang',
+      dialogTitle: 'Minta Akses Ulang',
+    },
+  };
+
+  const blockedMeta = accessMeta[accessState === 'active' ? 'expired' : accessState];
+
   const headerTimerClass = isExpired
-    ? 'text-[#EF4444] border-[#EF4444]/40 bg-[#EF4444]/15'
+    ? blockedMeta.pillClass
     : remainingSeconds < 30
     ? 'text-[#EF4444] border-[#EF4444]/40 bg-[#EF4444]/15'
     : remainingSeconds < 60
@@ -171,7 +261,7 @@ export default function WatchVideoPage() {
         >
           <Clock className="w-3.5 h-3.5" />
           <span>
-            {isExpired ? 'Akses Berakhir' : `Sisa Akses: ${formatRemainingSeconds(remainingSeconds)}`}
+            {isExpired ? blockedMeta.pill : `Sisa Akses: ${formatRemainingSeconds(remainingSeconds)}`}
           </span>
         </div>
       </div>
@@ -188,26 +278,44 @@ export default function WatchVideoPage() {
               transition={{ duration: 0.2 }}
               className="absolute inset-0 bg-[#0B1120]/95 flex flex-col items-center justify-center p-6 text-center z-30"
             >
-              <div className="h-12 w-12 rounded-full bg-[#EF4444]/15 border border-[#EF4444]/30 flex items-center justify-center mb-4">
-                <AlertTriangle className="w-6 h-6 text-[#EF4444]" />
+              <div
+                className={`h-12 w-12 rounded-full flex items-center justify-center mb-4 border ${
+                  accessState === 'pending'
+                    ? 'bg-[#F59E0B]/15 border-[#F59E0B]/30'
+                    : accessState === 'none'
+                    ? 'bg-[#8B5CF6]/15 border-[#8B5CF6]/30'
+                    : 'bg-[#EF4444]/15 border-[#EF4444]/30'
+                }`}
+              >
+                <AlertTriangle
+                  className={`w-6 h-6 ${
+                    accessState === 'pending'
+                      ? 'text-[#F59E0B]'
+                      : accessState === 'none'
+                      ? 'text-[#A78BFA]'
+                      : 'text-[#EF4444]'
+                  }`}
+                />
               </div>
               <h2 className="text-xl font-bold text-[#F8FAFC] mb-2 tracking-tight">
-                Masa Izin Menonton Telah Berakhir
+                {blockedMeta.heading}
               </h2>
               <p className="text-sm text-[#94A3B8] max-w-md mb-6 leading-relaxed">
-                {expiredReason || 'Batas waktu menonton Anda untuk tayangan ini telah habis.'}
+                {expiredReason}
               </p>
 
-              {requestSuccess ? (
-                <div className="text-xs font-medium text-[#22C55E] border border-[#22C55E]/30 bg-[#22C55E]/10 px-4 py-2.5 rounded-[8px]">
-                  Permintaan akses ulang telah dikirimkan ke admin.
+              {requestSuccess || accessState === 'pending' ? (
+                <div className="text-xs font-medium text-[#F59E0B] border border-[#F59E0B]/30 bg-[#F59E0B]/10 px-4 py-2.5 rounded-[8px]">
+                  {requestSuccess
+                    ? 'Permintaan akses telah dikirimkan ke admin.'
+                    : 'Permintaan Anda sedang menunggu tinjauan admin.'}
                 </div>
               ) : (
                 <Button
                   onClick={() => setModalOpen(true)}
                   className="bg-[#8B5CF6] hover:bg-[#7C3AED] text-white"
                 >
-                  Minta Akses Ulang
+                  {blockedMeta.cta}
                 </Button>
               )}
             </motion.div>
@@ -245,9 +353,9 @@ export default function WatchVideoPage() {
             <div className="flex items-center justify-between gap-2">
               <dt className="text-[#94A3B8]">Status</dt>
               <dd>
-                <Badge variant={isExpired ? 'expired-dark' : 'active-dark'}>
-                  <span className={`status-dot ${isExpired ? 'status-dot-expired' : 'status-dot-active'}`} />
-                  {isExpired ? 'Kedaluwarsa' : 'Aktif'}
+                <Badge variant={isExpired ? blockedMeta.badgeVariant : 'active-dark'}>
+                  <span className={`status-dot ${isExpired ? blockedMeta.dotClass : 'status-dot-active'}`} />
+                  {isExpired ? blockedMeta.badge : 'Aktif'}
                 </Badge>
               </dd>
             </div>
@@ -278,9 +386,9 @@ export default function WatchVideoPage() {
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
         <DialogContent className="bg-[#151E30] border-[#293548] text-[#F8FAFC] max-w-sm">
           <DialogHeader>
-            <DialogTitle className="text-[#F8FAFC]">Minta Akses Ulang</DialogTitle>
+            <DialogTitle className="text-[#F8FAFC]">{blockedMeta.dialogTitle}</DialogTitle>
             <DialogDescription className="text-[#94A3B8]">
-              Kirim permohonan baru untuk video <strong className="text-[#F8FAFC]">{video?.title}</strong>.
+              Kirim permohonan akses untuk video <strong className="text-[#F8FAFC]">{video?.title}</strong>.
             </DialogDescription>
           </DialogHeader>
 

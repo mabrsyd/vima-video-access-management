@@ -26,7 +26,8 @@ export default function VideosPage() {
   const shouldOpenUpload = searchParams.get('upload') === '1';
 
   const [videos, setVideos] = useState<any[]>([]);
-  const [meta, setMeta] = useState<any>({ page: 1, limit: 10, total: 0, totalPages: 1 });
+  const [meta, setMeta] = useState<any>({ page: 1, limit: 10, total: 0, totalPages: 1, max_upload_mb: 500 });
+  const maxUploadMb = Number(meta?.max_upload_mb) || 500;
   const [search, setSearch] = useState(initialSearch);
   const [statusFilter, setStatusFilter] = useState('');
   const [page, setPage] = useState(1);
@@ -114,8 +115,8 @@ export default function VideosPage() {
         setFormError('Format video tidak didukung. Hanya MP4 (.mp4) dan WebM (.webm) yang diizinkan.');
         return;
       }
-      if (selectedFile.size > 500 * 1024 * 1024) {
-        setFormError('Ukuran file melebihi batas maksimum 500 MB.');
+      if (selectedFile.size > maxUploadMb * 1024 * 1024) {
+        setFormError(`Ukuran file melebihi batas maksimum ${maxUploadMb} MB.`);
         return;
       }
     }
@@ -257,6 +258,7 @@ export default function VideosPage() {
                           <Film className="w-4 h-4 text-slate-500" />
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
+                            key={getVideoThumbnail(v)}
                             src={getVideoThumbnail(v)}
                             alt={v.title}
                             onError={(e) => {
@@ -417,7 +419,9 @@ export default function VideosPage() {
                 <span className="text-xs font-medium text-[#0F172A]">
                   {selectedFile ? selectedFile.name : 'Pilih file video untuk diunggah'}
                 </span>
-                <span className="text-[11px] text-[#64748B] mt-0.5">Format MP4 atau WebM</span>
+                <span className="text-[11px] text-[#64748B] mt-0.5">
+                  Format MP4 atau WebM · Maks. {maxUploadMb} MB
+                </span>
                 <input
                   type="file"
                   accept="video/mp4,video/webm"
