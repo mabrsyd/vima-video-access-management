@@ -1,430 +1,767 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { apiRequest } from '@/lib/api';
-import { formatDateTime } from '@/lib/utils';
+import { formatDateTime, formatRemainingSeconds } from '@/lib/utils';
 import {
-  Clock,
-  CheckCircle,
-  XCircle,
-  Search,
-  Filter,
-  User,
-  Film,
-  Calendar,
-  AlertCircle,
   ChevronLeft,
   ChevronRight,
-  X
+  Search,
+  AlertCircle,
+  Inbox,
+  Key,
+  Clock,
+  Ban,
 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Badge } from '@/components/ui/badge';
+import { Skeleton } from '@/components/ui/skeleton';
+import { toast } from '@/components/ui/toaster';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '@/components/ui/dialog';
 
-export default function AdminRequestsPage() {
+const DURATION_OPTIONS = [
+  { label: '2 Menit', value: 2 },
+  { label: '1 Jam', value: 60 },
+  { label: '24 Jam', value: 1440 },
+  { label: '7 Hari', value: 10080 },
+];
+
+export default function AdminAccessConsolePage() {
   const searchParams = useSearchParams();
-  const initialStatus = searchParams.get('status') || '';
+  const initialTab = searchParams.get('tab') === 'grants' ? 'grants' : 'requests';
 
+  const [activeTab, setActiveTab] = useState<'requests' | 'grants'>(initialTab);
+
+  // Pending requests (priority banner)
+  const [pendingRequests, setPendingRequests] = useState<any[]>([]);
+  const [rowDurations, setRowDurations] = useState<Record<number, number>>({});
+  const [actionLoading, setActionLoading] = useState<number | null>(null);
+
+  // History requests
   const [requests, setRequests] = useState<any[]>([]);
-  const [meta, setMeta] = useState<any>({ page: 1, limit: 10, total: 0, totalPages: 1 });
-  const [statusFilter, setStatusFilter] = useState(initialStatus);
-  const [page, setPage] = useState(1);
-  const [isLoading, setIsLoading] = useState(true);
+  const [requestsMeta, setRequestsMeta] = useState<any>({ page: 1, limit: 10, total: 0, totalPages: 1 });
+  const [requestsPage, setRequestsPage] = useState(1);
+  const [reqSearch, setReqSearch] = useState('');
+  const [isLoadingRequests, setIsLoadingRequests] = useState(true);
 
-  // Approve Modal State
-  const [approveModalItem, setApproveModalItem] = useState<any>(null);
-  const [durationMinutes, setDurationMinutes] = useState<number>(2); // Default 2 minutes for testing!
-  const [customMinutes, setCustomMinutes] = useState<string>('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
-  // Reject Modal State
+  // Reject Modal
   const [rejectModalItem, setRejectModalItem] = useState<any>(null);
   const [adminNote, setAdminNote] = useState('');
 
-  const fetchRequests = async () => {
-    setIsLoading(true);
-    try {
-      const q = new URLSearchParams({
-        page: page.toString(),
-        limit: '10'
-      });
-      if (statusFilter) q.append('status', statusFilter);
+  // Grants tab state
+  const [grants, setGrants] = useState<any[]>([]);
+  const [grantsMeta, setGrantsMeta] = useState<any>({ page: 1, limit: 10, total: 0, totalPages: 1 });
+  const [grantsStatusFilter, setGrantsStatusFilter] = useState('');
+  const [grantsPage, setGrantsPage] = useState(1);
+  const [isLoadingGrants, setIsLoadingGrants] = useState(true);
 
-      const res = await apiRequest(`/api/requests?${q.toString()}`);
-      setRequests(res.data);
-      setMeta(res.meta);
+  // Extend / Revoke modals
+  const [extendItem, setExtendItem] = useState<any>(null);
+  const [extendMinutes, setExtendMinutes] = useState(60);
+  const [isExtending, setIsExtending] = useState(false);
+
+  const [revokeItem, setRevokeItem] = useState<any>(null);
+  const [isRevoking, setIsRevoking] = useState(false);
+
+  const fetchPending = async () => {
+    try {
+      const res = await apiRequest('/api/requests?status=pending&page=1&limit=50');
+      setPendingRequests(res.data || []);
     } catch (err) {
       console.error(err);
-    } finally {
-      setIsLoading(false);
     }
   };
 
-  useEffect(() => {
-    fetchRequests();
-  }, [page, statusFilter]);
-
-  const handleApprove = async () => {
-    if (!approveModalItem) return;
-    const duration = durationMinutes === 0 ? parseInt(customMinutes, 10) : durationMinutes;
-    if (isNaN(duration) || duration <= 0) {
-      alert('Masukkan durasi yang valid.');
-      return;
-    }
-
-    setIsSubmitting(true);
+  const fetchRequestsHistory = useCallback(async () => {
+    setIsLoadingRequests(true);
     try {
-      await apiRequest(`/api/requests/${approveModalItem.id}/approve`, {
-        method: 'PATCH',
-        body: JSON.stringify({ duration_minutes: duration })
+      const q = new URLSearchParams({
+        page: requestsPage.toString(),
+        limit: '10',
       });
-      setApproveModalItem(null);
-      await fetchRequests();
-    } catch (err: any) {
-      alert(err.message || 'Gagal menyetujui permintaan.');
+      const res = await apiRequest(`/api/requests?${q.toString()}`);
+      setRequests(res.data || []);
+      setRequestsMeta(res.meta || { page: 1, limit: 10, total: 0, totalPages: 1 });
+    } catch (err) {
+      console.error(err);
+      toast.error('Gagal memuat riwayat permintaan');
     } finally {
-      setIsSubmitting(false);
+      setIsLoadingRequests(false);
+    }
+  }, [requestsPage]);
+
+  const fetchGrants = useCallback(async () => {
+    setIsLoadingGrants(true);
+    try {
+      const q = new URLSearchParams({
+        page: grantsPage.toString(),
+        limit: '10',
+      });
+      if (grantsStatusFilter) q.append('status', grantsStatusFilter);
+      const res = await apiRequest(`/api/grants?${q.toString()}`);
+      setGrants(res.data || []);
+      setGrantsMeta(res.meta || { page: 1, limit: 10, total: 0, totalPages: 1 });
+    } catch (err) {
+      console.error(err);
+      toast.error('Gagal memuat daftar izin menonton');
+    } finally {
+      setIsLoadingGrants(false);
+    }
+  }, [grantsPage, grantsStatusFilter]);
+
+  useEffect(() => {
+    fetchPending();
+  }, []);
+
+  useEffect(() => {
+    fetchRequestsHistory();
+  }, [fetchRequestsHistory]);
+
+  useEffect(() => {
+    fetchGrants();
+  }, [fetchGrants]);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setGrants((prev) =>
+        prev.map((g) => {
+          if (g.status === 'active' && g.remaining_seconds > 0) {
+            const nextSec = g.remaining_seconds - 1;
+            if (nextSec <= 0) {
+              return { ...g, status: 'expired', remaining_seconds: 0 };
+            }
+            return { ...g, remaining_seconds: nextSec };
+          }
+          return g;
+        })
+      );
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const handleInlineApprove = async (item: any) => {
+    const duration = rowDurations[item.id] ?? 1440;
+    setActionLoading(item.id);
+    try {
+      await apiRequest(`/api/requests/${item.id}/approve`, {
+        method: 'PATCH',
+        body: JSON.stringify({ duration_minutes: duration }),
+      });
+      const label = DURATION_OPTIONS.find((d) => d.value === duration)?.label || `${duration} menit`;
+      toast.success('Permintaan disetujui', `Izin diberikan selama ${label}.`);
+      await Promise.all([fetchPending(), fetchRequestsHistory(), fetchGrants()]);
+    } catch (err: any) {
+      toast.error('Gagal menyetujui permintaan', err.message);
+    } finally {
+      setActionLoading(null);
     }
   };
 
   const handleReject = async () => {
     if (!rejectModalItem) return;
-
-    setIsSubmitting(true);
+    setActionLoading(rejectModalItem.id);
     try {
       await apiRequest(`/api/requests/${rejectModalItem.id}/reject`, {
         method: 'PATCH',
-        body: JSON.stringify({ admin_note: adminNote.trim() || undefined })
+        body: JSON.stringify({ admin_note: adminNote.trim() || undefined }),
       });
+      toast.success('Permintaan ditolak');
       setRejectModalItem(null);
       setAdminNote('');
-      await fetchRequests();
+      await Promise.all([fetchPending(), fetchRequestsHistory()]);
     } catch (err: any) {
-      alert(err.message || 'Gagal menolak permintaan.');
+      toast.error('Gagal menolak permintaan', err.message);
     } finally {
-      setIsSubmitting(false);
+      setActionLoading(null);
     }
   };
 
-  const tabs = [
-    { label: 'Semua Status', value: '' },
-    { label: 'Menunggu (Pending)', value: 'pending' },
-    { label: 'Disetujui', value: 'approved' },
-    { label: 'Ditolak', value: 'rejected' },
-    { label: 'Dibatalkan', value: 'cancelled' }
-  ];
+  const handleExtend = async () => {
+    if (!extendItem) return;
+    setIsExtending(true);
+    try {
+      await apiRequest(`/api/grants/${extendItem.id}/extend`, {
+        method: 'PATCH',
+        body: JSON.stringify({ duration_minutes: extendMinutes }),
+      });
+      toast.success('Izin diperpanjang', `Ditambah ${extendMinutes} menit.`);
+      setExtendItem(null);
+      await fetchGrants();
+    } catch (err: any) {
+      toast.error('Gagal memperpanjang izin', err.message);
+    } finally {
+      setIsExtending(false);
+    }
+  };
+
+  const handleRevoke = async () => {
+    if (!revokeItem) return;
+    setIsRevoking(true);
+    try {
+      await apiRequest(`/api/grants/${revokeItem.id}/revoke`, { method: 'PATCH' });
+      toast.success('Izin menonton dicabut');
+      setRevokeItem(null);
+      await fetchGrants();
+    } catch (err: any) {
+      toast.error('Gagal mencabut izin', err.message);
+    } finally {
+      setIsRevoking(false);
+    }
+  };
+
+  const filteredHistory = reqSearch.trim()
+    ? requests.filter((r) => {
+        const q = reqSearch.toLowerCase();
+        return (
+          (r.user?.name || '').toLowerCase().includes(q) ||
+          (r.user?.email || '').toLowerCase().includes(q) ||
+          (r.video?.title || '').toLowerCase().includes(q)
+        );
+      })
+    : requests;
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Permintaan Akses Video</h1>
-        <p className="text-sm text-slate-500 mt-1">
-          Tinjau dan setujui permohonan menonton video dari customer dengan durasi izin terbatas.
-        </p>
-      </div>
-
-      {/* Tabs */}
-      <div className="flex border-b border-slate-200 overflow-x-auto gap-2">
-        {tabs.map((tab) => {
-          const isActive = statusFilter === tab.value;
-          return (
-            <button
-              key={tab.value}
-              onClick={() => {
-                setStatusFilter(tab.value);
-                setPage(1);
-              }}
-              className={`py-3 px-4 text-xs font-semibold whitespace-nowrap border-b-2 transition-all ${
-                isActive
-                  ? 'border-indigo-600 text-indigo-600'
-                  : 'border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300'
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Table */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm text-slate-600">
-            <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold uppercase tracking-wider text-slate-500">
-              <tr>
-                <th className="py-3.5 px-4">Video Diminta</th>
-                <th className="py-3.5 px-4">Pemohon</th>
-                <th className="py-3.5 px-4">Status & Catatan</th>
-                <th className="py-3.5 px-4">Waktu Pengajuan</th>
-                <th className="py-3.5 px-4 text-right">Tindakan Admin</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {isLoading ? (
-                <tr>
-                  <td colSpan={5} className="py-12 text-center text-slate-400">
-                    <div className="inline-flex items-center gap-2">
-                      <div className="h-4 w-4 animate-spin rounded-full border-2 border-indigo-600 border-t-transparent" />
-                      <span>Memuat data permintaan...</span>
-                    </div>
-                  </td>
-                </tr>
-              ) : requests.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="py-12 text-center text-slate-400">
-                    Tidak ada permintaan akses pada kategori ini.
-                  </td>
-                </tr>
-              ) : (
-                requests.map((r) => (
-                  <tr key={r.id} className="hover:bg-slate-50/70 transition-colors">
-                    <td className="py-3.5 px-4 font-semibold text-slate-900">
-                      <div className="flex items-center gap-2">
-                        <Film className="w-4 h-4 text-indigo-500 flex-shrink-0" />
-                        <span className="truncate max-w-xs">{r.video?.title || 'Video'}</span>
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <div className="text-xs">
-                        <p className="font-semibold text-slate-900">{r.user?.name}</p>
-                        <p className="text-slate-500">{r.user?.email}</p>
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <div className="space-y-1">
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                            r.status === 'pending'
-                              ? 'bg-amber-100 text-amber-800'
-                              : r.status === 'approved'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : r.status === 'rejected'
-                              ? 'bg-rose-100 text-rose-800'
-                              : 'bg-slate-100 text-slate-700'
-                          }`}
-                        >
-                          {r.status === 'pending'
-                            ? 'Menunggu Persetujuan'
-                            : r.status === 'approved'
-                            ? 'Disetujui'
-                            : r.status === 'rejected'
-                            ? 'Ditolak'
-                            : 'Dibatalkan'}
-                        </span>
-                        {r.note && (
-                          <p className="text-xs text-slate-600 italic">
-                            Catatan User: &ldquo;{r.note}&rdquo;
-                          </p>
-                        )}
-                        {r.admin_note && (
-                          <p className="text-xs text-rose-600">
-                            Catatan Admin: {r.admin_note}
-                          </p>
-                        )}
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4 text-xs text-slate-500">
-                      <div>{formatDateTime(r.created_at)}</div>
-                      {r.decided_at && (
-                        <div className="text-[11px] text-slate-400 mt-0.5">
-                          Diputuskan: {formatDateTime(r.decided_at)}
-                        </div>
-                      )}
-                    </td>
-                    <td className="py-3.5 px-4 text-right">
-                      {r.status === 'pending' ? (
-                        <div className="inline-flex items-center gap-2">
-                          <button
-                            onClick={() => {
-                              setApproveModalItem(r);
-                              setDurationMinutes(2);
-                              setCustomMinutes('');
-                            }}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition-colors"
-                          >
-                            <CheckCircle className="w-3.5 h-3.5" />
-                            <span>Setujui</span>
-                          </button>
-                          <button
-                            onClick={() => {
-                              setRejectModalItem(r);
-                              setAdminNote('');
-                            }}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold transition-colors"
-                          >
-                            <XCircle className="w-3.5 h-3.5" />
-                            <span>Tolak</span>
-                          </button>
-                        </div>
-                      ) : (
-                        <span className="text-xs text-slate-400 italic">Selesai diproses</span>
-                      )}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+      {/* Header + Segmented Switcher */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-[#0F172A]">
+            Manajemen Akses &amp; Izin Menonton
+          </h1>
+          <p className="text-sm text-[#64748B] mt-1">
+            Tinjau permintaan baru di urutan teratas, lalu kelola durasi atau cabut izin aktif dalam satu halaman.
+          </p>
         </div>
 
-        {/* Pagination */}
-        {meta.totalPages > 1 && (
-          <div className="p-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-            <span>
-              Halaman {meta.page} dari {meta.totalPages} (Total: {meta.total})
-            </span>
-            <div className="flex items-center gap-1">
-              <button
-                disabled={page <= 1}
-                onClick={() => setPage((p) => p - 1)}
-                className="p-1.5 rounded border border-slate-200 hover:bg-slate-50 disabled:opacity-40 transition-colors"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <button
-                disabled={page >= meta.totalPages}
-                onClick={() => setPage((p) => p + 1)}
-                className="p-1.5 rounded border border-slate-200 hover:bg-slate-50 disabled:opacity-40 transition-colors"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        )}
+        <div
+          role="tablist"
+          aria-label="Tab akses dan izin"
+          className="inline-flex self-start md:self-auto rounded-[10px] border border-[#E2E8F0] bg-white p-1"
+        >
+          <button
+            role="tab"
+            aria-selected={activeTab === 'requests'}
+            onClick={() => setActiveTab('requests')}
+            className={`px-4 py-2 rounded-[8px] text-xs font-semibold transition-colors ${
+              activeTab === 'requests'
+                ? 'bg-[#4F46E5] text-white shadow-sm'
+                : 'text-[#64748B] hover:text-[#0F172A]'
+            }`}
+          >
+            Permintaan ({pendingRequests.length} Menunggu)
+          </button>
+          <button
+            role="tab"
+            aria-selected={activeTab === 'grants'}
+            onClick={() => setActiveTab('grants')}
+            className={`px-4 py-2 rounded-[8px] text-xs font-semibold transition-colors ${
+              activeTab === 'grants'
+                ? 'bg-[#4F46E5] text-white shadow-sm'
+                : 'text-[#64748B] hover:text-[#0F172A]'
+            }`}
+          >
+            Izin Aktif &amp; Riwayat ({grantsMeta.total})
+          </button>
+        </div>
       </div>
 
-      {/* APPROVE MODAL */}
-      {approveModalItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md bg-white rounded-2xl p-6 shadow-2xl border border-slate-200">
-            <h3 className="text-lg font-bold text-slate-900 mb-2">Setujui Permintaan Akses</h3>
-            <p className="text-xs text-slate-500 mb-4">
-              Pilih masa berlaku akses menonton untuk{' '}
-              <strong className="text-slate-700">{approveModalItem.user?.name}</strong> pada video{' '}
-              <strong className="text-slate-700">&ldquo;{approveModalItem.video?.title}&rdquo;</strong>.
-            </p>
+      {/* TAB 1: PERMINTAAN */}
+      {activeTab === 'requests' && (
+        <div className="space-y-6">
+          {/* Priority Pending Queue */}
+          {pendingRequests.length > 0 && (
+            <div className="rounded-[12px] border border-amber-200 bg-white overflow-hidden">
+              <div className="px-5 py-3 bg-[#FFFBEB] border-b border-amber-200/80 flex items-center justify-between">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#92400E]">
+                  <AlertCircle className="w-4 h-4 text-[#D97706]" />
+                  <span>Menunggu Tinjauan ({pendingRequests.length})</span>
+                </div>
+                <span className="text-[11px] font-mono text-[#92400E]/80">Prioritas Tertinggi</span>
+              </div>
 
-            <div className="space-y-3 mb-6">
-              <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wider">
-                Skala Batas Waktu Menonton:
-              </label>
-
-              {/* Presets */}
-              <div className="grid grid-cols-2 gap-2">
-                {[
-                  { label: '2 Menit (Khusus Tes Mediatama)', value: 2 },
-                  { label: '1 Jam (60 Menit)', value: 60 },
-                  { label: '24 Jam (1 Hari)', value: 1440 },
-                  { label: '7 Hari', value: 10080 }
-                ].map((preset) => (
-                  <button
-                    key={preset.value}
-                    type="button"
-                    onClick={() => setDurationMinutes(preset.value)}
-                    className={`py-2 px-3 text-xs font-semibold rounded-lg border transition-all text-left ${
-                      durationMinutes === preset.value
-                        ? 'bg-indigo-50 border-indigo-600 text-indigo-700 ring-2 ring-indigo-600/20'
-                        : 'border-slate-200 hover:bg-slate-50 text-slate-700'
-                    }`}
+              <div className="divide-y divide-[#E2E8F0]">
+                {pendingRequests.map((req) => (
+                  <div
+                    key={req.id}
+                    className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
                   >
-                    {preset.label}
-                  </button>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-[#0F172A]">
+                          {req.video?.title || 'Video'}
+                        </span>
+                        <span className="text-xs text-[#64748B]">
+                          · {req.user?.name}{' '}
+                          <span className="font-mono">({req.user?.email})</span>
+                        </span>
+                        <span className="text-[11px] font-mono text-[#64748B]">
+                          #REQ-{String(req.id).padStart(4, '0')}
+                        </span>
+                      </div>
+                      {req.note && (
+                        <p className="text-xs text-[#64748B] mt-1.5 italic">
+                          &ldquo;{req.note}&rdquo;
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <select
+                        aria-label={`Durasi akses untuk ${req.user?.name}`}
+                        value={rowDurations[req.id] ?? 1440}
+                        onChange={(e) =>
+                          setRowDurations((prev) => ({ ...prev, [req.id]: Number(e.target.value) }))
+                        }
+                        className="h-9 rounded-[8px] border border-[#E2E8F0] bg-white px-2.5 text-xs font-medium text-[#0F172A] focus:outline-none focus:border-[#4F46E5]"
+                      >
+                        {DURATION_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={actionLoading === req.id}
+                        onClick={() => {
+                          setRejectModalItem(req);
+                          setAdminNote('');
+                        }}
+                        className="h-9 px-3.5 text-xs text-[#DC2626] border-red-200 hover:bg-red-50"
+                      >
+                        Tolak
+                      </Button>
+
+                      <Button
+                        size="sm"
+                        disabled={actionLoading === req.id}
+                        onClick={() => handleInlineApprove(req)}
+                        className="h-9 px-4 text-xs bg-[#4F46E5] hover:bg-[#4338CA] text-white"
+                      >
+                        {actionLoading === req.id ? 'Memproses...' : 'Setujui'}
+                      </Button>
+                    </div>
+                  </div>
                 ))}
               </div>
+            </div>
+          )}
 
-              {/* Custom input */}
-              <div className="pt-2">
-                <button
-                  type="button"
-                  onClick={() => setDurationMinutes(0)}
-                  className={`text-xs font-medium text-slate-600 hover:text-indigo-600 flex items-center gap-1.5 mb-2 ${
-                    durationMinutes === 0 ? 'text-indigo-600 font-bold' : ''
-                  }`}
-                >
-                  <span>Atau tentukan durasi khusus:</span>
-                </button>
-                {durationMinutes === 0 && (
-                  <input
-                    type="number"
-                    min="1"
-                    max="43200"
-                    placeholder="Jumlah menit (1 - 43200)"
-                    value={customMinutes}
-                    onChange={(e) => setCustomMinutes(e.target.value)}
-                    className="w-full text-sm border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
-                  />
-                )}
+          {/* Riwayat Permintaan Card */}
+          <div className="rounded-[12px] border border-[#E2E8F0] bg-white overflow-hidden">
+            <div className="px-5 py-4 border-b border-[#E2E8F0] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <h2 className="text-sm font-semibold text-[#0F172A]">Riwayat Permintaan</h2>
+              <div className="relative w-full sm:w-64">
+                <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Input
+                  type="text"
+                  value={reqSearch}
+                  onChange={(e) => setReqSearch(e.target.value)}
+                  placeholder="Cari pelanggan atau video..."
+                  aria-label="Cari pelanggan atau video"
+                  className="h-9 pl-9 text-xs"
+                />
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setApproveModalItem(null)}
-                className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                disabled={isSubmitting}
-                onClick={handleApprove}
-                className="px-4 py-2 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg shadow-sm transition-colors flex items-center gap-1.5"
-              >
-                {isSubmitting && (
-                  <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                )}
-                <span>Setujui Permintaan</span>
-              </button>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
+                  <tr>
+                    <th className="py-3.5 px-5">Pelanggan</th>
+                    <th className="py-3.5 px-5">Video</th>
+                    <th className="py-3.5 px-5">Status</th>
+                    <th className="py-3.5 px-5 text-right">Waktu Pengajuan</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E2E8F0]">
+                  {isLoadingRequests ? (
+                    <tr>
+                      <td colSpan={4} className="p-5">
+                        <div className="space-y-3">
+                          <Skeleton className="h-9 w-full bg-[#F1F5F9]" />
+                          <Skeleton className="h-9 w-full bg-[#F1F5F9]" />
+                          <Skeleton className="h-9 w-full bg-[#F1F5F9]" />
+                        </div>
+                      </td>
+                    </tr>
+                  ) : filteredHistory.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="py-14 text-center">
+                        <Inbox className="w-8 h-8 text-[#64748B]/40 mx-auto mb-2" />
+                        <p className="text-sm font-medium text-[#0F172A]">Tidak ada riwayat permintaan</p>
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredHistory.map((r) => (
+                      <tr key={r.id} className="hover:bg-[#F8FAFC] transition-colors">
+                        <td className="py-3.5 px-5">
+                          <p className="font-medium text-[#0F172A]">{r.user?.name || 'Pelanggan'}</p>
+                          <p className="text-xs font-mono text-[#64748B]">{r.user?.email}</p>
+                        </td>
+                        <td className="py-3.5 px-5 font-medium text-[#0F172A]">
+                          {r.video?.title || 'Video'}
+                        </td>
+                        <td className="py-3.5 px-5">
+                          <Badge
+                            variant={
+                              r.status === 'pending'
+                                ? 'pending'
+                                : r.status === 'approved'
+                                ? 'approved'
+                                : r.status === 'rejected'
+                                ? 'rejected'
+                                : 'cancelled'
+                            }
+                          >
+                            <span
+                              className={`status-dot ${
+                                r.status === 'pending'
+                                  ? 'status-dot-pending'
+                                  : r.status === 'approved'
+                                  ? 'status-dot-active'
+                                  : r.status === 'rejected'
+                                  ? 'status-dot-rejected'
+                                  : 'status-dot-expired'
+                              }`}
+                            />
+                            <span>
+                              {r.status === 'pending'
+                                ? 'Menunggu'
+                                : r.status === 'approved'
+                                ? 'Disetujui'
+                                : r.status === 'rejected'
+                                ? 'Ditolak'
+                                : 'Dibatalkan'}
+                            </span>
+                          </Badge>
+                        </td>
+                        <td className="py-3.5 px-5 text-right text-xs font-mono text-[#64748B]">
+                          {formatDateTime(r.created_at)}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
             </div>
+
+            {requestsMeta.totalPages > 1 && (
+              <div className="px-5 py-3.5 border-t border-[#E2E8F0] flex items-center justify-between text-xs text-[#64748B]">
+                <span>
+                  Halaman <strong className="text-[#0F172A]">{requestsMeta.page}</strong> dari{' '}
+                  <strong className="text-[#0F172A]">{requestsMeta.totalPages}</strong>
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={requestsPage <= 1}
+                    onClick={() => setRequestsPage((p) => p - 1)}
+                    className="h-8 w-8 p-0"
+                    aria-label="Halaman sebelumnya"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={requestsPage >= requestsMeta.totalPages}
+                    onClick={() => setRequestsPage((p) => p + 1)}
+                    className="h-8 w-8 p-0"
+                    aria-label="Halaman berikutnya"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
 
-      {/* REJECT MODAL */}
-      {rejectModalItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md bg-white rounded-2xl p-6 shadow-2xl border border-slate-200">
-            <h3 className="text-lg font-bold text-slate-900 mb-2">Tolak Permintaan Akses</h3>
-            <p className="text-xs text-slate-500 mb-4">
-              Tolak permintaan akses dari <strong className="text-slate-700">{rejectModalItem.user?.name}</strong>.
-            </p>
-
-            <div className="space-y-2 mb-6">
-              <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wider">
-                Alasan / Catatan Admin (Opsional):
-              </label>
-              <textarea
-                rows={3}
-                value={adminNote}
-                onChange={(e) => setAdminNote(e.target.value)}
-                placeholder="Alasan penolakan akses..."
-                className="w-full text-sm border border-slate-300 rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-rose-600/20 focus:border-rose-600"
-              />
+      {/* TAB 2: IZIN AKTIF & RIWAYAT */}
+      {activeTab === 'grants' && (
+        <div className="rounded-[12px] border border-[#E2E8F0] bg-white overflow-hidden">
+          <div className="px-5 py-4 border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {[
+                { label: 'Semua Izin', value: '' },
+                { label: 'Aktif', value: 'active' },
+                { label: 'Kedaluwarsa', value: 'expired' },
+                { label: 'Dicabut', value: 'revoked' },
+              ].map((tab) => (
+                <button
+                  key={tab.value}
+                  onClick={() => {
+                    setGrantsStatusFilter(tab.value);
+                    setGrantsPage(1);
+                  }}
+                  className={`px-3 py-1.5 rounded-[8px] text-xs font-medium transition-colors border ${
+                    grantsStatusFilter === tab.value
+                      ? 'bg-[#4F46E5] text-white border-[#4F46E5]'
+                      : 'bg-white text-[#64748B] border-[#E2E8F0] hover:text-[#0F172A]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
-
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setRejectModalItem(null)}
-                className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                disabled={isSubmitting}
-                onClick={handleReject}
-                className="px-4 py-2 text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white rounded-lg shadow-sm transition-colors flex items-center gap-1.5"
-              >
-                {isSubmitting && (
-                  <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                )}
-                <span>Konfirmasi Tolak</span>
-              </button>
-            </div>
+            <span className="text-xs text-[#64748B]">
+              Total: <strong className="text-[#0F172A]">{grantsMeta.total}</strong> izin
+            </span>
           </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
+                <tr>
+                  <th className="py-3.5 px-5">Pelanggan</th>
+                  <th className="py-3.5 px-5">Video</th>
+                  <th className="py-3.5 px-5">Mulai - Kedaluwarsa</th>
+                  <th className="py-3.5 px-5">Status &amp; Sisa Waktu</th>
+                  <th className="py-3.5 px-5 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E2E8F0]">
+                {isLoadingGrants ? (
+                  <tr>
+                    <td colSpan={5} className="p-5">
+                      <div className="space-y-3">
+                        <Skeleton className="h-9 w-full bg-[#F1F5F9]" />
+                        <Skeleton className="h-9 w-full bg-[#F1F5F9]" />
+                      </div>
+                    </td>
+                  </tr>
+                ) : grants.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-14 text-center">
+                      <Key className="w-8 h-8 text-[#64748B]/40 mx-auto mb-2" />
+                      <p className="text-sm font-medium text-[#0F172A]">Belum ada data izin menonton</p>
+                    </td>
+                  </tr>
+                ) : (
+                  grants.map((g) => (
+                    <tr key={g.id} className="hover:bg-[#F8FAFC] transition-colors">
+                      <td className="py-3.5 px-5">
+                        <p className="font-medium text-[#0F172A]">{g.user?.name || 'Pelanggan'}</p>
+                        <p className="text-xs font-mono text-[#64748B]">{g.user?.email}</p>
+                      </td>
+                      <td className="py-3.5 px-5">
+                        <p className="font-medium text-[#0F172A]">{g.video?.title || 'Video'}</p>
+                        <p className="text-[11px] font-mono text-[#64748B]">
+                          #IZN-{String(g.id).padStart(4, '0')}
+                        </p>
+                      </td>
+                      <td className="py-3.5 px-5 text-xs font-mono text-[#64748B]">
+                        <div>{formatDateTime(g.starts_at)}</div>
+                        <div className="text-[#0F172A] mt-0.5">{formatDateTime(g.expires_at)}</div>
+                      </td>
+                      <td className="py-3.5 px-5">
+                        <div className="flex items-center gap-2.5">
+                          <Badge
+                            variant={
+                              g.status === 'active'
+                                ? 'active'
+                                : g.status === 'revoked'
+                                ? 'revoked'
+                                : 'expired'
+                            }
+                          >
+                            <span
+                              className={`status-dot ${
+                                g.status === 'active'
+                                  ? 'status-dot-active'
+                                  : g.status === 'revoked'
+                                  ? 'status-dot-rejected'
+                                  : 'status-dot-expired'
+                              }`}
+                            />
+                            <span>
+                              {g.status === 'active'
+                                ? 'Aktif'
+                                : g.status === 'revoked'
+                                ? 'Dicabut'
+                                : 'Kedaluwarsa'}
+                            </span>
+                          </Badge>
+                          {g.status === 'active' && (
+                            <span className="font-mono text-xs font-semibold text-[#0F172A]">
+                              {formatRemainingSeconds(g.remaining_seconds)}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-5 text-right">
+                        {g.status === 'active' ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                setExtendItem(g);
+                                setExtendMinutes(60);
+                              }}
+                              className="h-8 px-2.5 text-xs gap-1"
+                            >
+                              <Clock className="w-3.5 h-3.5" />
+                              <span>Perpanjang</span>
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="destructive"
+                              onClick={() => setRevokeItem(g)}
+                              className="h-8 px-2.5 text-xs gap-1"
+                            >
+                              <Ban className="w-3.5 h-3.5" />
+                              <span>Cabut</span>
+                            </Button>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-[#64748B]">-</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {grantsMeta.totalPages > 1 && (
+            <div className="px-5 py-3.5 border-t border-[#E2E8F0] flex items-center justify-between text-xs text-[#64748B]">
+              <span>
+                Halaman <strong className="text-[#0F172A]">{grantsMeta.page}</strong> dari{' '}
+                <strong className="text-[#0F172A]">{grantsMeta.totalPages}</strong>
+              </span>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={grantsPage <= 1}
+                  onClick={() => setGrantsPage((p) => p - 1)}
+                  className="h-8 w-8 p-0"
+                  aria-label="Halaman sebelumnya"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={grantsPage >= grantsMeta.totalPages}
+                  onClick={() => setGrantsPage((p) => p + 1)}
+                  className="h-8 w-8 p-0"
+                  aria-label="Halaman berikutnya"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
       )}
+
+      {/* Reject Reason Modal */}
+      <Dialog open={Boolean(rejectModalItem)} onOpenChange={(open) => !open && setRejectModalItem(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Tolak Permintaan Akses</DialogTitle>
+            <DialogDescription>
+              Berikan catatan alasan penolakan untuk{' '}
+              <strong className="text-[#0F172A]">{rejectModalItem?.user?.name}</strong> (opsional).
+            </DialogDescription>
+          </DialogHeader>
+          <Textarea
+            value={adminNote}
+            onChange={(e) => setAdminNote(e.target.value)}
+            placeholder="Alasan penolakan..."
+            className="text-sm border-[#E2E8F0] rounded-[8px]"
+            rows={3}
+          />
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRejectModalItem(null)}>
+              Batal
+            </Button>
+            <Button variant="destructive" onClick={handleReject} disabled={actionLoading !== null}>
+              {actionLoading !== null ? 'Memproses...' : 'Tolak Permintaan'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Extend Modal */}
+      <Dialog open={Boolean(extendItem)} onOpenChange={(open) => !open && setExtendItem(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Perpanjang Izin Menonton</DialogTitle>
+            <DialogDescription>
+              Tambahkan durasi waktu untuk <strong className="text-[#0F172A]">{extendItem?.user?.name}</strong>.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid grid-cols-2 gap-2">
+            {[
+              { label: '+15 Menit', value: 15 },
+              { label: '+1 Jam', value: 60 },
+              { label: '+24 Jam', value: 1440 },
+              { label: '+7 Hari', value: 10080 },
+            ].map((p) => (
+              <button
+                key={p.value}
+                type="button"
+                onClick={() => setExtendMinutes(p.value)}
+                className={`py-2 px-3 text-xs font-medium rounded-[8px] border transition-colors ${
+                  extendMinutes === p.value
+                    ? 'border-[#4F46E5] bg-indigo-50 text-[#4F46E5] font-semibold'
+                    : 'border-[#E2E8F0] text-[#0F172A] hover:bg-[#F8FAFC]'
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setExtendItem(null)}>
+              Batal
+            </Button>
+            <Button onClick={handleExtend} disabled={isExtending}>
+              {isExtending ? 'Menyimpan...' : 'Perpanjang'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Revoke Confirmation */}
+      <Dialog open={Boolean(revokeItem)} onOpenChange={(open) => !open && setRevokeItem(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Cabut Izin Menonton?</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-[#64748B]">
+            Akses video <strong className="text-[#0F172A]">{revokeItem?.video?.title}</strong> milik{' '}
+            <strong className="text-[#0F172A]">{revokeItem?.user?.name}</strong> akan langsung dihentikan.
+          </p>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRevokeItem(null)}>
+              Batal
+            </Button>
+            <Button variant="destructive" onClick={handleRevoke} disabled={isRevoking}>
+              {isRevoking ? 'Mencabut...' : 'Ya, Cabut Akses'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

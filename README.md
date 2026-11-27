@@ -7,7 +7,7 @@
 [![MySQL](https://img.shields.io/badge/MySQL-8.0-blue.svg)](https://mysql.com)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-blue.svg)](https://www.typescriptlang.org)
 [![Prisma](https://img.shields.io/badge/Prisma-5.22-darkblue.svg)](https://prisma.io)
-[![Vitest](https://img.shields.io/badge/Vitest-3.0%20(32%20tests%20passed)-emerald.svg)](https://vitest.dev)
+[![Vitest](https://img.shields.io/badge/Vitest-3.0%20(33%20tests%20passed)-emerald.svg)](https://vitest.dev)
 
 > **VIMA (Video Access Management System)** adalah aplikasi web manajemen izin menonton video private berbatas waktu (*time-limited video viewing permissions*) dengan alur persetujuan admin (*admin approval*) dan permohonan akses customer (*customer access requests*). Dibuat untuk memenuhi seluruh kriteria **Technical Test Web Developer PT Mediatama Kreasi Informatika**.
 
@@ -144,7 +144,7 @@ File SQL siap import tersedia di:
 
 ## 5. Akun Demo untuk Pengujian
 
-> ⚠️ **Peringatan:** Kredensial di bawah ini khusus ditujukan untuk keperluan evaluasi technical test dan development.
+> ⚠️ **Peringatan:** Kredensial di bawah ini adalah **akun demo** khusus untuk keperluan evaluasi technical test dan development, dan **wajib diganti (atau dinonaktifkan) sebelum digunakan di lingkungan produksi**.
 
 | Peran | Alamat Email | Password | Hak Akses Utama |
 |---|---|---|---|
@@ -339,7 +339,7 @@ Untuk menguji alur kerja lengkap sesuai kriteria tes Mediatama:
 
 ## 9. Pengujian Otomatis (Testing)
 
-Proyek ini dilengkapi dengan rangkaian pengujian otomatis end-to-end menggunakan **Vitest** dan **Supertest** yang mencakup 32 skenario pengujian komprehensif:
+Proyek ini dilengkapi dengan rangkaian pengujian otomatis end-to-end menggunakan **Vitest** dan **Supertest** (berbasis `httpOnly` cookie agent, tanpa Bearer token) yang mencakup 33 skenario pengujian komprehensif:
 
 ```bash
 cd backend
@@ -348,31 +348,32 @@ npm test
 
 ### Hasil Eksekusi Test:
 ```
+ ✓ tests/auth.test.ts (6 tests — termasuk uji rate limit 429)
  ✓ tests/business.test.ts (7 tests)
- ✓ tests/e2e-acceptance.test.ts (13 tests)
  ✓ tests/stream.test.ts (7 tests)
- ✓ tests/auth.test.ts (5 tests)
+ ✓ tests/e2e-acceptance.test.ts (13 tests — termasuk simulasi expires_at DB)
 
  Test Files  4 passed (4)
-      Tests  32 passed (32)
+      Tests  33 passed (33)
 ```
 
-Semua skenario pengujian (otentikasi, otorisasi role, proteksi range streaming, pencegahan race condition pending ganda, auto-expire, dan pencabutan seketika) **lulus 100%**.
+Semua skenario pengujian (otentikasi cookie-only, rate limiting 429, otorisasi role, proteksi range streaming, pencegahan race condition pending ganda, auto-expire berbasis database, dan pencabutan seketika) **lulus 100%**.
 
 ---
 
 ## 10. Aspek Keamanan & Batasan Teknis
 
 ### Fitur Keamanan:
-- **Penyimpanan Video Private:** Seluruh file tersimpan di folder internal `backend/uploads/` yang tidak dapat diakses langsung melalui URL statis.
-- **Autentikasi Cookie httpOnly:** Token JWT disimpan dalam cookie `httpOnly`, `SameSite=Lax`, melindungi token dari pencurian skrip XSS. Tag `<video>` HTML5 secara otomatis menyertakan kredensial cookie same-origin.
+- **Penyimpanan Video Private:** Seluruh file tersimpan di folder internal `backend/uploads/` yang tidak dapat diakses langsung melalui URL statis. Validasi unggahan mencakup ekstensi, MIME type, dan *magic bytes* (`ftyp` MP4 / EBML WebM).
+- **Autentikasi Cookie `httpOnly` Murni:** Token JWT **tidak pernah** dikirim melalui body JSON response dan tidak disimpan di `localStorage`. Server mengirim token hanya lewat cookie `httpOnly`, `SameSite=Lax`, `Path=/`, `Secure` (di produksi), dan `requireAuth` hanya membaca cookie tersebut.
 - **Proteksi Path Traversal:** File yang diunggah diberi nama acak UUID v4 di disk, menghilangkan risiko eksploitasi nama file.
 - **Validasi Input Ketat:** Semua parameter request divalidasi menggunakan skema Zod.
-- **Rate Limiting:** Proteksi brute-force pada endpoint login dibatasi 5 percobaan per menit per alamat IP.
+- **Rate Limiting:** Proteksi brute-force pada `POST /api/auth/login` dibatasi **maksimal 10 percobaan per 15 menit per kombinasi IP + email** (mengembalikan `429 Too Many Requests`), ditambah rate limiter API global (300 req/menit per IP).
 
-### Batasan Teknis & Asumsi:
+### Batasan Teknis, Asumsi & Catatan Audit Dependency:
 - **Transcoding & DRM:** Sesuai batasan PRD (*out of scope*), sistem tidak menerapkan enkripsi Widevine/FairPlay DRM. Pengguna yang memiliki hak akses aktif secara teknis tetap dapat merekam layar (*screen recording*). Proteksi difokuskan pada otorisasi akses server, auditability, dan pemutusan koneksi streaming berbatas waktu.
 - **Zona Waktu:** Seluruh stempel waktu (*timestamp*) disimpan dalam format UTC di database dan API, kemudian dikonversi secara lokal ke waktu browser pengguna (WIB/Asia-Jakarta).
+- **Catatan `npm audit`:** Paket kritis yang aman di-patch sudah diperbarui (`multer@2.5.0`, `next@14.2.35`, `eslint-config-next@14.2.35`). Advisory `npm audit` yang tersisa (upgrade major ke `next@16`, `zod@4`, dan `vitest@5`) **sengaja tidak di-upgrade major** untuk menjaga stabilitas kompatibilitas React 18 / Next.js 14 App Router / Radix UI tanpa *breaking changes*.
 
 ---
 

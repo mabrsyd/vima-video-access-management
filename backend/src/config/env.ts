@@ -11,6 +11,7 @@ const envSchema = z.object({
   JWT_SECRET: z.string().min(16, 'JWT_SECRET must be at least 16 characters'),
   JWT_EXPIRES_IN: z.string().default('8h'),
   CORS_ORIGIN: z.string().default('http://localhost:3000'),
+  COOKIE_DOMAIN: z.string().optional(),
   MAX_UPLOAD_MB: z.coerce.number().default(500),
   UPLOAD_DIR: z.string().default(path.resolve(__dirname, '../../uploads'))
 });

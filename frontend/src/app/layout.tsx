@@ -1,10 +1,25 @@
 import type { Metadata } from 'next';
+import { Inter, JetBrains_Mono } from 'next/font/google';
 import './globals.css';
 import { AuthProvider } from '@/lib/auth-context';
+import { Toaster } from '@/components/ui/toaster';
+import { MotionProvider } from '@/components/ui/motion';
+
+const inter = Inter({
+  subsets: ['latin'],
+  variable: '--font-inter',
+  display: 'swap',
+});
+
+const jetbrains = JetBrains_Mono({
+  subsets: ['latin'],
+  variable: '--font-jetbrains',
+  display: 'swap',
+});
 
 export const metadata: Metadata = {
-  title: 'VIMA - Video Access Management System',
-  description: 'Sistem Manajemen Perizinan Menonton Video Berbatas Waktu',
+  title: 'MEDIATAMA — Video Access Management System',
+  description: 'Modern SaaS Video Access Management System with role-based experience.',
 };
 
 export default function RootLayout({
@@ -13,11 +28,14 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="id">
-      <body className="min-h-screen bg-slate-50 text-slate-900 antialiased">
-        <AuthProvider>
-          {children}
-        </AuthProvider>
+    <html lang="id" className={`${inter.variable} ${jetbrains.variable}`}>
+      <body className="min-h-screen font-sans antialiased">
+        <MotionProvider>
+          <AuthProvider>
+            {children}
+            <Toaster />
+          </AuthProvider>
+        </MotionProvider>
       </body>
     </html>
   );

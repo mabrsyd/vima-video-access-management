@@ -178,14 +178,22 @@ export class RequestsService {
         );
       }
 
-      // Update request to approved
-      const updatedReq = await tx.accessRequest.update({
-        where: { id: BigInt(id) },
+      // Atomic conditional update to prevent concurrent double-approve
+      const updatedCount = await tx.accessRequest.updateMany({
+        where: { id: BigInt(id), status: 'pending' },
         data: {
           status: 'approved',
           decided_by: BigInt(adminId),
           decided_at: now
         }
+      });
+
+      if (updatedCount.count === 0) {
+        throw new ConflictError('Permintaan ini sudah diproses sebelumnya.');
+      }
+
+      const updatedReq = await tx.accessRequest.findUniqueOrThrow({
+        where: { id: BigInt(id) }
       });
 
       // Create access grant
@@ -245,14 +253,22 @@ export class RequestsService {
         );
       }
 
-      const updated = await tx.accessRequest.update({
-        where: { id: BigInt(id) },
+      const updatedCount = await tx.accessRequest.updateMany({
+        where: { id: BigInt(id), status: 'pending' },
         data: {
           status: 'rejected',
           admin_note: input.admin_note?.trim() || null,
           decided_by: BigInt(adminId),
           decided_at: now
         }
+      });
+
+      if (updatedCount.count === 0) {
+        throw new ConflictError('Permintaan ini sudah diproses sebelumnya.');
+      }
+
+      const updated = await tx.accessRequest.findUniqueOrThrow({
+        where: { id: BigInt(id) }
       });
 
       await tx.auditLog.create({

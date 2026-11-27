@@ -1,3 +1,4 @@
+import path from 'path';
 import { Request, Response, NextFunction } from 'express';
 import { VideosService } from './videos.service';
 import { createVideoSchema, updateVideoSchema, videoQuerySchema } from './videos.schema';
@@ -23,6 +24,18 @@ export class VideosController {
       return res.status(200).json({
         data: video
       });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async thumbnail(req: Request, res: Response, next: NextFunction) {
+    try {
+      const id = Number(req.params.id);
+      const thumbPath = await VideosService.getVideoThumbnailPath(id, req.user!);
+      res.setHeader('Content-Type', 'image/jpeg');
+      res.setHeader('Cache-Control', 'private, max-age=3600');
+      return res.sendFile(path.resolve(thumbPath));
     } catch (error) {
       next(error);
     }

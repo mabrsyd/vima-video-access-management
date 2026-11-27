@@ -17,9 +17,15 @@ dist/
 build/
 .next/
 out/
+*.tsbuildinfo
+
+# Internal docs / local test brief (do not publish)
+FRONTEND_AUDIT_REPORT.md
+MATERI TES PROGRAMMER.docx
 
 # Uploads
 backend/uploads/*
+backend/uploads/thumbnails/
 !backend/uploads/.gitkeep
 
 # Logs

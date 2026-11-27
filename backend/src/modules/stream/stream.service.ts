@@ -124,12 +124,27 @@ export class StreamService {
 
     if (rangeHeader) {
       // Range header format: bytes=start-end
+      if (!rangeHeader.startsWith('bytes=')) {
+        res.writeHead(416, {
+          'Content-Range': `bytes */${fileSize}`,
+          ...commonHeaders
+        });
+        return res.end();
+      }
       const parts = rangeHeader.replace(/bytes=/, '').split('-');
       const start = parseInt(parts[0], 10);
       const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
 
-      // Validate range
-      if (isNaN(start) || isNaN(end) || start > end || start >= fileSize || end >= fileSize) {
+      // Validate range (reject negative, NaN, out-of-bounds)
+      if (
+        isNaN(start) ||
+        isNaN(end) ||
+        start < 0 ||
+        end < 0 ||
+        start > end ||
+        start >= fileSize ||
+        end >= fileSize
+      ) {
         res.writeHead(416, {
           'Content-Range': `bytes */${fileSize}`,
           ...commonHeaders
@@ -160,6 +175,16 @@ export class StreamService {
       });
 
       const videoStream = fs.createReadStream(filePath, { start, end });
+      videoStream.on('error', () => {
+        if (!res.headersSent) {
+          res.status(500).end();
+        } else {
+          res.end();
+        }
+      });
+      res.on('close', () => {
+        videoStream.destroy();
+      });
       videoStream.pipe(res);
       return;
     }
@@ -182,6 +207,16 @@ export class StreamService {
     });
 
     const videoStream = fs.createReadStream(filePath);
+    videoStream.on('error', () => {
+      if (!res.headersSent) {
+        res.status(500).end();
+      } else {
+        res.end();
+      }
+    });
+    res.on('close', () => {
+      videoStream.destroy();
+    });
     videoStream.pipe(res);
   }
 }

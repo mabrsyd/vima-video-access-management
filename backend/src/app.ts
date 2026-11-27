@@ -4,6 +4,7 @@ import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import { env } from './config/env';
 import { errorHandler } from './middleware/error';
+import { apiRateLimiter } from './middleware/rateLimit';
 import { NotFoundError, ForbiddenError } from './lib/errors';
 
 // Import Route Modules
@@ -25,11 +26,13 @@ app.use(
 );
 
 // 2. CORS
-const allowedOrigins = [
-  env.CORS_ORIGIN,
-  'http://localhost:3000',
-  'http://127.0.0.1:3000'
-];
+const configuredOrigins = env.CORS_ORIGIN.split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+const allowedOrigins =
+  env.NODE_ENV === 'production'
+    ? configuredOrigins
+    : Array.from(new Set([...configuredOrigins, 'http://localhost:3000', 'http://127.0.0.1:3000']));
 
 app.use(
   cors({
@@ -75,7 +78,8 @@ app.get('/api/health', (req: Request, res: Response) => {
   });
 });
 
-// 6. Mount API Routes
+// 6. Mount API Routes (with global rate limit)
+app.use('/api', apiRateLimiter);
 app.use('/api/auth', authRoutes);
 app.use('/api/customers', customersRoutes);
 app.use('/api/videos', videosRoutes);

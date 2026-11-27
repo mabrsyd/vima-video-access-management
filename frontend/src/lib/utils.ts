@@ -43,3 +43,22 @@ export function formatBytes(bytes: number | string | bigint | null | undefined):
   const i = Math.floor(Math.log(b) / Math.log(k));
   return parseFloat((b / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
 }
+
+export function formatDuration(seconds: number | null | undefined): string {
+  if (!seconds || seconds <= 0) return '';
+  const hrs = Math.floor(seconds / 3600);
+  const mins = Math.floor((seconds % 3600) / 60);
+  const secs = Math.floor(seconds % 60);
+  const pad = (n: number) => n.toString().padStart(2, '0');
+  if (hrs > 0) return `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
+  return `${pad(mins)}:${pad(secs)}`;
+}
+
+export function getVideoThumbnail(video: {
+  id?: number | string;
+  thumbnail_url?: string | null;
+}): string {
+  if (video?.thumbnail_url) return video.thumbnail_url;
+  if (!video?.id) return '';
+  return `/api/videos/${video.id}/thumbnail`;
+}

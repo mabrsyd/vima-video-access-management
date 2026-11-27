@@ -34,7 +34,10 @@ export class AuthService {
         role: user.role
       },
       env.JWT_SECRET,
-      { expiresIn: '8h' }
+      {
+        algorithm: 'HS256',
+        expiresIn: env.JWT_EXPIRES_IN as jwt.SignOptions['expiresIn']
+      }
     );
 
     // Record audit log for login

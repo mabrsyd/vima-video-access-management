@@ -10,6 +10,7 @@ router.use(requireAuth);
 
 // Both Admin and Customer can list and view videos
 router.get('/', VideosController.list);
+router.get('/:id/thumbnail', VideosController.thumbnail);
 router.get('/:id', VideosController.getById);
 
 // Admin only actions

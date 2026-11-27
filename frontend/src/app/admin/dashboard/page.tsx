@@ -5,29 +5,43 @@ import Link from 'next/link';
 import { apiRequest } from '@/lib/api';
 import { formatDateTime } from '@/lib/utils';
 import {
-  Users,
-  Film,
-  Clock,
-  Key,
-  CheckCircle,
-  XCircle,
-  Eye,
   ArrowRight,
-  ShieldAlert,
-  Play
+  Upload,
+  Clock,
+  CheckCircle2,
+  Film,
+  Users,
+  Inbox,
+  Activity,
 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Skeleton } from '@/components/ui/skeleton';
+import { toast } from '@/components/ui/toaster';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '@/components/ui/dialog';
+import { Textarea } from '@/components/ui/textarea';
+
+const DURATION_OPTIONS = [
+  { label: '2 Menit', value: 2 },
+  { label: '1 Jam', value: 60 },
+  { label: '24 Jam', value: 1440 },
+  { label: '7 Hari', value: 10080 },
+];
 
 export default function AdminDashboardPage() {
   const [stats, setStats] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState<number | null>(null);
+  const [rowDurations, setRowDurations] = useState<Record<number, number>>({});
 
-  // Quick Approve Modal State
-  const [approveModalReq, setApproveModalReq] = useState<any>(null);
-  const [approveDuration, setApproveDuration] = useState<number>(2); // Default 2 minutes for testing!
-  const [customMinutes, setCustomMinutes] = useState<string>('');
-
-  // Quick Reject Modal State
+  // Reject modal (with optional reason)
   const [rejectModalReq, setRejectModalReq] = useState<any>(null);
   const [adminNote, setAdminNote] = useState<string>('');
 
@@ -37,6 +51,7 @@ export default function AdminDashboardPage() {
       setStats(res.data);
     } catch (err) {
       console.error(err);
+      toast.error('Gagal memuat ringkasan dasbor');
     } finally {
       setIsLoading(false);
     }
@@ -46,24 +61,19 @@ export default function AdminDashboardPage() {
     fetchStats();
   }, []);
 
-  const handleApprove = async () => {
-    if (!approveModalReq) return;
-    const duration = approveDuration === 0 ? parseInt(customMinutes, 10) : approveDuration;
-    if (isNaN(duration) || duration <= 0) {
-      alert('Silakan masukkan durasi yang valid.');
-      return;
-    }
-
-    setActionLoading(approveModalReq.id);
+  const handleInlineApprove = async (req: any) => {
+    const duration = rowDurations[req.id] ?? 1440;
+    setActionLoading(req.id);
     try {
-      await apiRequest(`/api/requests/${approveModalReq.id}/approve`, {
+      await apiRequest(`/api/requests/${req.id}/approve`, {
         method: 'PATCH',
-        body: JSON.stringify({ duration_minutes: duration })
+        body: JSON.stringify({ duration_minutes: duration }),
       });
-      setApproveModalReq(null);
+      const label = DURATION_OPTIONS.find((d) => d.value === duration)?.label || `${duration} menit`;
+      toast.success('Permintaan disetujui', `Akses diberikan selama ${label}.`);
       await fetchStats();
     } catch (err: any) {
-      alert(err.message || 'Gagal menyetujui permintaan.');
+      toast.error('Gagal menyetujui permintaan', err.message);
     } finally {
       setActionLoading(null);
     }
@@ -71,18 +81,18 @@ export default function AdminDashboardPage() {
 
   const handleReject = async () => {
     if (!rejectModalReq) return;
-
     setActionLoading(rejectModalReq.id);
     try {
       await apiRequest(`/api/requests/${rejectModalReq.id}/reject`, {
         method: 'PATCH',
-        body: JSON.stringify({ admin_note: adminNote.trim() || undefined })
+        body: JSON.stringify({ admin_note: adminNote.trim() || undefined }),
       });
+      toast.success('Permintaan ditolak');
       setRejectModalReq(null);
       setAdminNote('');
       await fetchStats();
     } catch (err: any) {
-      alert(err.message || 'Gagal menolak permintaan.');
+      toast.error('Gagal menolak permintaan', err.message);
     } finally {
       setActionLoading(null);
     }
@@ -90,368 +100,320 @@ export default function AdminDashboardPage() {
 
   if (isLoading) {
     return (
-      <div className="flex h-96 items-center justify-center">
-        <div className="h-8 w-8 animate-spin rounded-full border-4 border-indigo-600 border-t-transparent" />
+      <div className="space-y-6">
+        <div className="flex items-center justify-between">
+          <Skeleton className="h-9 w-56 bg-[#E2E8F0] rounded-[8px]" />
+          <Skeleton className="h-10 w-36 bg-[#E2E8F0] rounded-[8px]" />
+        </div>
+        <Skeleton className="h-24 w-full bg-white border border-[#E2E8F0] rounded-[12px]" />
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <Skeleton className="lg:col-span-7 h-80 bg-white border border-[#E2E8F0] rounded-[12px]" />
+          <Skeleton className="lg:col-span-5 h-80 bg-white border border-[#E2E8F0] rounded-[12px]" />
+        </div>
       </div>
     );
   }
 
-  const statCards = [
-    {
-      title: 'Total Pelanggan',
-      value: stats?.totalCustomers || 0,
-      icon: Users,
-      color: 'bg-blue-500',
-      href: '/admin/customers'
-    },
-    {
-      title: 'Total Video',
-      value: stats?.totalVideos || 0,
-      icon: Film,
-      color: 'bg-emerald-500',
-      href: '/admin/videos'
-    },
-    {
-      title: 'Permintaan Pending',
-      value: stats?.totalPendingRequests || 0,
-      icon: Clock,
-      color: 'bg-amber-500',
-      href: '/admin/requests?status=pending'
-    },
-    {
-      title: 'Izin Akses Aktif',
-      value: stats?.totalActiveGrants || 0,
-      icon: Key,
-      color: 'bg-indigo-500',
-      href: '/admin/grants?status=active'
-    }
-  ];
+  const pendingRequests = (stats?.recentRequests || []).filter((r: any) => r.status === 'pending');
+  const decidedRequests = (stats?.recentRequests || []).filter((r: any) => r.status !== 'pending');
 
   return (
-    <div className="space-y-8">
-      {/* Page Header */}
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Dashboard Utama</h1>
-        <p className="text-sm text-slate-500 mt-1">
-          Ringkasan statistik sistem, permintaan akses terbaru, dan aktivitas menonton video.
-        </p>
+    <div className="space-y-6">
+      {/* Header + Primary CTA */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-[#0F172A]">Ringkasan Sistem</h1>
+          <p className="text-sm text-[#64748B] mt-1">
+            Pantau antrean persetujuan berbatas waktu, izin aktif, dan aktivitas pemutaran.
+          </p>
+        </div>
+        <Button asChild className="bg-[#4F46E5] hover:bg-[#4338CA] text-white self-start sm:self-auto">
+          <Link href="/admin/videos?upload=1">
+            <Upload className="w-4 h-4" />
+            <span>Unggah Video</span>
+          </Link>
+        </Button>
       </div>
 
-      {/* Metric Cards Grid */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {statCards.map((card) => {
-          const Icon = card.icon;
-          return (
-            <Link
-              key={card.title}
-              href={card.href}
-              className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition-shadow flex items-center justify-between group"
-            >
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  {card.title}
-                </p>
-                <p className="text-3xl font-extrabold text-slate-900 mt-2">{card.value}</p>
-              </div>
-              <div
-                className={`w-12 h-12 rounded-xl ${card.color} text-white flex items-center justify-center shadow-md group-hover:scale-105 transition-transform`}
-              >
-                <Icon className="w-6 h-6" />
-              </div>
-            </Link>
-          );
-        })}
+      {/* Unified 4-Column Metric Strip */}
+      <div className="rounded-[12px] bg-white border border-[#E2E8F0] grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[#E2E8F0] overflow-hidden">
+        <Link href="/admin/requests" className="p-5 hover:bg-[#F8FAFC] transition-colors">
+          <div className="flex items-center justify-between text-xs font-medium text-[#64748B]">
+            <span>Permintaan Menunggu</span>
+            <Clock className="w-4 h-4 text-[#D97706]" />
+          </div>
+          <div className="mt-2.5 flex items-baseline gap-2">
+            <span className="text-2xl font-bold tabular-nums text-[#D97706]">
+              {stats?.totalPendingRequests || 0}
+            </span>
+            <span className="text-xs text-[#64748B]">Perlu tinjauan</span>
+          </div>
+        </Link>
+
+        <Link href="/admin/requests?tab=grants" className="p-5 hover:bg-[#F8FAFC] transition-colors">
+          <div className="flex items-center justify-between text-xs font-medium text-[#64748B]">
+            <span>Izin Akses Aktif</span>
+            <CheckCircle2 className="w-4 h-4 text-[#16A34A]" />
+          </div>
+          <div className="mt-2.5 flex items-baseline gap-2">
+            <span className="text-2xl font-bold tabular-nums text-[#0F172A]">
+              {stats?.totalActiveGrants || 0}
+            </span>
+            <span className="text-xs text-[#64748B]">Sedang berjalan</span>
+          </div>
+        </Link>
+
+        <Link href="/admin/videos" className="p-5 hover:bg-[#F8FAFC] transition-colors">
+          <div className="flex items-center justify-between text-xs font-medium text-[#64748B]">
+            <span>Total Video</span>
+            <Film className="w-4 h-4 text-[#64748B]" />
+          </div>
+          <div className="mt-2.5 flex items-baseline gap-2">
+            <span className="text-2xl font-bold tabular-nums text-[#0F172A]">
+              {stats?.totalVideos || 0}
+            </span>
+            <span className="text-xs text-[#64748B]">Arsip katalog</span>
+          </div>
+        </Link>
+
+        <Link href="/admin/customers" className="p-5 hover:bg-[#F8FAFC] transition-colors">
+          <div className="flex items-center justify-between text-xs font-medium text-[#64748B]">
+            <span>Total Pelanggan</span>
+            <Users className="w-4 h-4 text-[#64748B]" />
+          </div>
+          <div className="mt-2.5 flex items-baseline gap-2">
+            <span className="text-2xl font-bold tabular-nums text-[#0F172A]">
+              {stats?.totalCustomers || 0}
+            </span>
+            <span className="text-xs text-[#64748B]">Akun terdaftar</span>
+          </div>
+        </Link>
       </div>
 
-      {/* Two Column Layout: Recent Requests & Recent Watch Logs */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Recent Pending Requests */}
-        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
-          <div className="p-5 border-b border-slate-100 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Clock className="w-5 h-5 text-amber-500" />
-              <h2 className="font-bold text-slate-900 text-base">Permintaan Akses Terbaru</h2>
+      {/* Main 2-Column Operational Area */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Left 7 Cols: Antrean Persetujuan */}
+        <div className="lg:col-span-7 rounded-[12px] bg-white border border-[#E2E8F0] overflow-hidden">
+          <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <h2 className="text-sm font-semibold text-[#0F172A]">Antrean Persetujuan</h2>
+              {pendingRequests.length > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-medium text-[#D97706]">
+                  <Clock className="w-3 h-3" />
+                  {pendingRequests.length} Menunggu
+                </span>
+              )}
             </div>
             <Link
               href="/admin/requests"
-              className="text-xs font-medium text-indigo-600 hover:text-indigo-700 flex items-center gap-1"
+              className="text-xs text-[#4F46E5] hover:text-[#4338CA] flex items-center gap-1 font-medium"
             >
-              <span>Lihat Semua</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+              Kelola Semua <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>
 
-          <div className="p-5 flex-1 flex flex-col justify-between">
-            {stats?.recentRequests && stats.recentRequests.length > 0 ? (
-              <div className="divide-y divide-slate-100">
-                {stats.recentRequests.map((req: any) => (
-                  <div key={req.id} className="py-3.5 first:pt-0 last:pb-0 flex items-start justify-between gap-4">
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-slate-900 truncate">
-                        {req.video?.title || 'Video Tanpa Judul'}
-                      </p>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        Pemohon: <span className="font-medium text-slate-700">{req.user?.name}</span> ({req.user?.email})
-                      </p>
-                      {req.note && (
-                        <p className="text-xs text-slate-600 bg-slate-50 p-1.5 rounded mt-1 italic">
-                          &ldquo;{req.note}&rdquo;
-                        </p>
-                      )}
-                      <p className="text-[11px] text-slate-400 mt-1">
-                        Diajukan: {formatDateTime(req.created_at)}
-                      </p>
-                    </div>
-
-                    <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
-                      <span
-                        className={`text-[11px] font-semibold px-2 py-0.5 rounded-full capitalize ${
-                          req.status === 'pending'
-                            ? 'bg-amber-100 text-amber-800'
-                            : req.status === 'approved'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : req.status === 'rejected'
-                            ? 'bg-rose-100 text-rose-800'
-                            : 'bg-slate-100 text-slate-700'
-                        }`}
-                      >
-                        {req.status === 'pending'
-                          ? 'Menunggu'
-                          : req.status === 'approved'
-                          ? 'Disetujui'
-                          : req.status === 'rejected'
-                          ? 'Ditolak'
-                          : 'Dibatalkan'}
+          <div className="divide-y divide-[#E2E8F0]">
+            {/* Priority Pending Rows with Inline Duration + Approve/Reject */}
+            {pendingRequests.map((req: any) => (
+              <div key={req.id} className="p-5 bg-[#FFFBEB]/60 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-mono text-[#64748B]">
+                        #REQ-{String(req.id).padStart(4, '0')}
                       </span>
-
-                      {req.status === 'pending' && (
-                        <div className="flex items-center gap-1 mt-1">
-                          <button
-                            onClick={() => {
-                              setApproveModalReq(req);
-                              setApproveDuration(2);
-                              setCustomMinutes('');
-                            }}
-                            className="p-1 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-colors"
-                            title="Setujui Akses"
-                          >
-                            <CheckCircle className="w-4 h-4" />
-                          </button>
-                          <button
-                            onClick={() => {
-                              setRejectModalReq(req);
-                              setAdminNote('');
-                            }}
-                            className="p-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition-colors"
-                            title="Tolak Akses"
-                          >
-                            <XCircle className="w-4 h-4" />
-                          </button>
-                        </div>
-                      )}
+                      <span className="text-sm font-semibold text-[#0F172A] truncate">
+                        {req.video?.title || 'Video'}
+                      </span>
                     </div>
+                    <p className="text-xs text-[#64748B] mt-1">
+                      <strong className="text-[#0F172A] font-medium">{req.user?.name}</strong>
+                      {req.note ? ` — "${req.note}"` : ` (${req.user?.email})`}
+                    </p>
                   </div>
-                ))}
+                  <span className="text-[11px] font-mono text-[#64748B] shrink-0">
+                    {formatDateTime(req.created_at)}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <div className="flex items-center gap-2">
+                    <label htmlFor={`dash-dur-${req.id}`} className="text-xs text-[#64748B]">
+                      Durasi:
+                    </label>
+                    <select
+                      id={`dash-dur-${req.id}`}
+                      value={rowDurations[req.id] ?? 1440}
+                      onChange={(e) =>
+                        setRowDurations((prev) => ({ ...prev, [req.id]: Number(e.target.value) }))
+                      }
+                      className="h-9 rounded-[8px] border border-[#E2E8F0] bg-white px-2.5 text-xs font-medium text-[#0F172A] focus:outline-none focus:border-[#4F46E5]"
+                    >
+                      {DURATION_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={actionLoading === req.id}
+                      onClick={() => {
+                        setRejectModalReq(req);
+                        setAdminNote('');
+                      }}
+                      className="h-9 px-3.5 text-xs text-[#DC2626] border-red-200 hover:bg-red-50"
+                    >
+                      Tolak
+                    </Button>
+                    <Button
+                      size="sm"
+                      disabled={actionLoading === req.id}
+                      onClick={() => handleInlineApprove(req)}
+                      className="h-9 px-4 text-xs bg-[#4F46E5] hover:bg-[#4338CA] text-white"
+                    >
+                      {actionLoading === req.id ? 'Memproses...' : 'Setujui Akses'}
+                    </Button>
+                  </div>
+                </div>
               </div>
-            ) : (
-              <div className="text-center py-8 text-slate-400 text-sm">
-                Belum ada permintaan akses.
+            ))}
+
+            {/* Recent Decided Requests */}
+            {decidedRequests.map((req: any) => (
+              <div key={req.id} className="px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-[#F8FAFC] transition-colors">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-[#0F172A] truncate">
+                    {req.video?.title || 'Video'}
+                  </p>
+                  <p className="text-xs text-[#64748B] mt-0.5">
+                    {req.user?.name} · <span className="font-mono">{formatDateTime(req.created_at)}</span>
+                  </p>
+                </div>
+                <Badge
+                  variant={
+                    req.status === 'approved'
+                      ? 'approved'
+                      : req.status === 'rejected'
+                      ? 'rejected'
+                      : 'cancelled'
+                  }
+                >
+                  <span
+                    className={`status-dot ${
+                      req.status === 'approved'
+                        ? 'status-dot-active'
+                        : req.status === 'rejected'
+                        ? 'status-dot-rejected'
+                        : 'status-dot-expired'
+                    }`}
+                  />
+                  {req.status === 'approved'
+                    ? 'Disetujui'
+                    : req.status === 'rejected'
+                    ? 'Ditolak'
+                    : 'Dibatalkan'}
+                </Badge>
+              </div>
+            ))}
+
+            {pendingRequests.length === 0 && decidedRequests.length === 0 && (
+              <div className="text-center py-12 px-4">
+                <Inbox className="w-8 h-8 text-[#64748B]/40 mx-auto mb-2" />
+                <p className="text-sm font-medium text-[#0F172A]">Antrean persetujuan kosong</p>
+                <p className="text-xs text-[#64748B] mt-0.5">
+                  Permohonan akses baru dari pelanggan akan muncul di sini.
+                </p>
               </div>
             )}
           </div>
         </div>
 
-        {/* Recent Watch Activity */}
-        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
-          <div className="p-5 border-b border-slate-100 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Play className="w-5 h-5 text-indigo-500" />
-              <h2 className="font-bold text-slate-900 text-base">Aktivitas Menonton Terbaru</h2>
-            </div>
+        {/* Right 5 Cols: Linimasa Pemutaran */}
+        <div className="lg:col-span-5 rounded-[12px] bg-white border border-[#E2E8F0] overflow-hidden">
+          <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-[#0F172A]">Linimasa Pemutaran</h2>
             <Link
               href="/admin/logs"
-              className="text-xs font-medium text-indigo-600 hover:text-indigo-700 flex items-center gap-1"
+              className="text-xs text-[#4F46E5] hover:text-[#4338CA] flex items-center gap-1 font-medium"
             >
-              <span>Lihat Log Lengkap</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+              Audit Log <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>
 
-          <div className="p-5 flex-1 flex flex-col justify-between">
+          <div className="p-5">
             {stats?.recentWatchLogs && stats.recentWatchLogs.length > 0 ? (
-              <div className="divide-y divide-slate-100">
+              <div className="space-y-4">
                 {stats.recentWatchLogs.map((log: any) => (
-                  <div key={log.id} className="py-3 first:pt-0 last:pb-0 flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-slate-800 truncate">
-                        {log.video?.title || 'Video'}
-                      </p>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        User: <span className="font-medium text-slate-700">{log.user?.name}</span>
-                      </p>
-                      <p className="text-[11px] text-slate-400 mt-0.5">
-                        {formatDateTime(log.created_at)}
-                      </p>
+                  <div key={log.id} className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <span
+                        className={`status-dot mt-1.5 ${
+                          log.event === 'start' ? 'status-dot-active' : 'status-dot-rejected'
+                        }`}
+                      />
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-[#0F172A] truncate">
+                          {log.video?.title || 'Video'}
+                        </p>
+                        <p className="text-xs text-[#64748B] mt-0.5">
+                          {log.user?.name}{' '}
+                          {log.event === 'start' ? 'memulai pemutaran' : 'akses ditolak'}
+                        </p>
+                      </div>
                     </div>
-
-                    <span
-                      className={`text-[11px] font-semibold px-2 py-0.5 rounded-full flex-shrink-0 ${
-                        log.event === 'start'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-rose-100 text-rose-800'
-                      }`}
-                    >
-                      {log.event === 'start' ? 'Streaming Dimulai' : 'Akses Ditolak'}
+                    <span className="text-[11px] text-[#64748B] font-mono shrink-0">
+                      {formatDateTime(log.created_at)}
                     </span>
                   </div>
                 ))}
               </div>
             ) : (
-              <div className="text-center py-8 text-slate-400 text-sm">
-                Belum ada aktivitas menonton tercatat.
+              <div className="text-center py-10">
+                <Activity className="w-8 h-8 text-[#64748B]/40 mx-auto mb-2" />
+                <p className="text-sm font-medium text-[#0F172A]">Belum ada aktivitas pemutaran</p>
+                <p className="text-xs text-[#64748B] mt-0.5">
+                  Riwayat streaming pelanggan akan tercatat otomatis di sini.
+                </p>
               </div>
             )}
           </div>
         </div>
       </div>
 
-      {/* APPROVE MODAL */}
-      {approveModalReq && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md bg-white rounded-2xl p-6 shadow-2xl border border-slate-200">
-            <h3 className="text-lg font-bold text-slate-900 mb-2">Setujui Permintaan Akses</h3>
-            <p className="text-xs text-slate-500 mb-4">
-              Pilih batas waktu menonton untuk{' '}
-              <strong className="text-slate-700">{approveModalReq.user?.name}</strong> pada video{' '}
-              <strong className="text-slate-700">&ldquo;{approveModalReq.video?.title}&rdquo;</strong>.
-            </p>
+      {/* Reject Reason Modal */}
+      <Dialog open={Boolean(rejectModalReq)} onOpenChange={(open) => !open && setRejectModalReq(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Tolak Permintaan Akses</DialogTitle>
+            <DialogDescription>
+              Berikan catatan penolakan untuk{' '}
+              <strong className="text-[#0F172A]">{rejectModalReq?.user?.name}</strong> (opsional).
+            </DialogDescription>
+          </DialogHeader>
 
-            <div className="space-y-3 mb-6">
-              <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wider">
-                Durasi Akses Berbatas Waktu:
-              </label>
+          <Textarea
+            value={adminNote}
+            onChange={(e) => setAdminNote(e.target.value)}
+            placeholder="Alasan penolakan..."
+            className="text-sm border-[#E2E8F0] rounded-[8px]"
+            rows={3}
+          />
 
-              {/* Presets */}
-              <div className="grid grid-cols-2 gap-2">
-                {[
-                  { label: '2 Menit (Khusus Tes)', value: 2 },
-                  { label: '1 Jam (60 Menit)', value: 60 },
-                  { label: '24 Jam (1 Hari)', value: 1440 },
-                  { label: '7 Hari', value: 10080 },
-                ].map((preset) => (
-                  <button
-                    key={preset.value}
-                    type="button"
-                    onClick={() => setApproveDuration(preset.value)}
-                    className={`py-2 px-3 text-xs font-semibold rounded-lg border transition-all text-left ${
-                      approveDuration === preset.value
-                        ? 'bg-indigo-50 border-indigo-600 text-indigo-700 ring-2 ring-indigo-600/20'
-                        : 'border-slate-200 hover:bg-slate-50 text-slate-700'
-                    }`}
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-              </div>
-
-              {/* Custom input option */}
-              <div className="pt-2">
-                <button
-                  type="button"
-                  onClick={() => setApproveDuration(0)}
-                  className={`text-xs font-medium text-slate-600 hover:text-indigo-600 flex items-center gap-1.5 mb-2 ${
-                    approveDuration === 0 ? 'text-indigo-600 font-bold' : ''
-                  }`}
-                >
-                  <span>Atau tentukan menit khusus:</span>
-                </button>
-                {approveDuration === 0 && (
-                  <input
-                    type="number"
-                    min="1"
-                    max="43200"
-                    placeholder="Masukkan jumlah menit (misal: 15)"
-                    value={customMinutes}
-                    onChange={(e) => setCustomMinutes(e.target.value)}
-                    className="w-full text-sm border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
-                  />
-                )}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setApproveModalReq(null)}
-                className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                disabled={actionLoading !== null}
-                onClick={handleApprove}
-                className="px-4 py-2 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg shadow-sm transition-colors flex items-center gap-1.5"
-              >
-                {actionLoading !== null ? (
-                  <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                ) : (
-                  <CheckCircle className="w-3.5 h-3.5" />
-                )}
-                <span>Konfirmasi Setujui</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* REJECT MODAL */}
-      {rejectModalReq && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md bg-white rounded-2xl p-6 shadow-2xl border border-slate-200">
-            <h3 className="text-lg font-bold text-slate-900 mb-2">Tolak Permintaan Akses</h3>
-            <p className="text-xs text-slate-500 mb-4">
-              Tolak permintaan akses dari <strong className="text-slate-700">{rejectModalReq.user?.name}</strong>.
-            </p>
-
-            <div className="space-y-2 mb-6">
-              <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wider">
-                Catatan Penolakan (Opsional):
-              </label>
-              <textarea
-                rows={3}
-                value={adminNote}
-                onChange={(e) => setAdminNote(e.target.value)}
-                placeholder="Contoh: Akses belum diizinkan untuk periode ini."
-                className="w-full text-sm border border-slate-300 rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-rose-600/20 focus:border-rose-600"
-              />
-            </div>
-
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setRejectModalReq(null)}
-                className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                disabled={actionLoading !== null}
-                onClick={handleReject}
-                className="px-4 py-2 text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white rounded-lg shadow-sm transition-colors flex items-center gap-1.5"
-              >
-                {actionLoading !== null ? (
-                  <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                ) : (
-                  <XCircle className="w-3.5 h-3.5" />
-                )}
-                <span>Konfirmasi Tolak</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRejectModalReq(null)}>
+              Batal
+            </Button>
+            <Button variant="destructive" onClick={handleReject} disabled={actionLoading !== null}>
+              {actionLoading !== null ? 'Memproses...' : 'Tolak Permintaan'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

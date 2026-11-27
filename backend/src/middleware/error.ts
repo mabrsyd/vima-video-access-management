@@ -60,7 +60,25 @@ export function errorHandler(
     });
   }
 
-  // 4. Unexpected server error
+  // 4. Prisma Known Request Errors (avoid leaking raw DB errors)
+  if (err.code === 'P2002') {
+    return res.status(409).json({
+      error: {
+        code: 'CONFLICT',
+        message: 'Data yang sama sudah ada di dalam sistem.'
+      }
+    });
+  }
+  if (err.code === 'P2025') {
+    return res.status(404).json({
+      error: {
+        code: 'NOT_FOUND',
+        message: 'Data yang diminta tidak ditemukan.'
+      }
+    });
+  }
+
+  // 5. Unexpected server error
   logger.error({ err, path: req.path, method: req.method }, 'Unhandled Exception');
 
   const message =

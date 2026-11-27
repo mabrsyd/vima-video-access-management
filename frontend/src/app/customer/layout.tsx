@@ -4,22 +4,31 @@ import React, { useEffect, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/lib/auth-context';
+import { apiRequest } from '@/lib/api';
+import { Film, LogOut, Menu, X, ChevronDown, Settings } from 'lucide-react';
 import {
-  Video,
-  Film,
-  Clock,
-  Key,
-  LogOut,
-  User,
-  Menu,
-  X
-} from 'lucide-react';
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuLabel,
+} from '@/components/ui/dropdown-menu';
+import { AnimatePresence, motion } from 'framer-motion';
+import { PageTransition } from '@/components/ui/motion';
+import { cn } from '@/lib/utils';
+
+const navLinks = [
+  { name: 'Beranda & Katalog', href: '/customer/dashboard' },
+  { name: 'Izin & Riwayat', href: '/customer/grants' },
+];
 
 export default function CustomerLayout({ children }: { children: React.ReactNode }) {
   const { user, isLoading, logout } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [activeGrantsCount, setActiveGrantsCount] = useState<number>(0);
 
   useEffect(() => {
     if (!isLoading) {
@@ -31,138 +40,183 @@ export default function CustomerLayout({ children }: { children: React.ReactNode
     }
   }, [user, isLoading, router]);
 
+  useEffect(() => {
+    if (user?.role === 'customer') {
+      apiRequest('/api/grants/my?page=1&limit=50')
+        .then((res) => {
+          const list = Array.isArray(res?.data) ? res.data : [];
+          setActiveGrantsCount(list.filter((g: any) => g.status === 'active').length);
+        })
+        .catch(() => {});
+    }
+  }, [user, pathname]);
+
   if (isLoading || !user || user.role !== 'customer') {
     return (
-      <div className="flex h-screen items-center justify-center bg-slate-50">
-        <div className="flex flex-col items-center gap-3">
-          <div className="h-10 w-10 animate-spin rounded-full border-4 border-indigo-600 border-t-transparent"></div>
-          <p className="text-sm font-medium text-slate-500">Memverifikasi hak akses customer...</p>
-        </div>
+      <div className="flex h-screen items-center justify-center bg-[#0B1120]">
+        <div className="h-6 w-6 animate-spin rounded-full border-2 border-[#8B5CF6] border-t-transparent" />
       </div>
     );
   }
 
-  const navLinks = [
-    { name: 'Katalog Video', href: '/customer/dashboard', icon: Film },
-    { name: 'Permintaan Saya', href: '/customer/requests', icon: Clock },
-    { name: 'Izin Menonton', href: '/customer/grants', icon: Key },
-  ];
+  const initials = user.name
+    .split(' ')
+    .map((w) => w[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
-      {/* Top Navbar */}
-      <header className="sticky top-0 z-40 bg-white border-b border-slate-200 shadow-sm">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-          {/* Logo & Brand */}
+    <div data-theme="customer" className="min-h-screen bg-[#0B1120] text-[#F8FAFC] flex flex-col font-sans">
+      <header className="sticky top-0 z-40 bg-[#0B1120]/95 backdrop-blur border-b border-[#293548]">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 h-16 flex items-center justify-between">
           <div className="flex items-center gap-6">
             <Link href="/customer/dashboard" className="flex items-center gap-2.5">
-              <div className="h-9 w-9 rounded-xl bg-indigo-600 flex items-center justify-center text-white shadow-md shadow-indigo-600/30">
-                <Video className="w-5 h-5" />
+              <div className="flex h-8 w-8 items-center justify-center rounded-[8px] bg-[#8B5CF6]">
+                <Film className="h-4 w-4 text-white" />
               </div>
-              <div>
-                <span className="font-bold tracking-tight text-slate-900 text-lg">VIMA</span>
-                <span className="ml-1.5 text-[10px] font-semibold bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded border border-emerald-200">
-                  CUSTOMER
-                </span>
-              </div>
+              <span className="font-bold tracking-tight text-[#F8FAFC] text-sm">
+                MEDIATAMA
+              </span>
             </Link>
 
-            {/* Desktop Navigation */}
-            <nav className="hidden md:flex items-center gap-1">
+            <nav className="hidden md:flex items-center gap-1.5">
               {navLinks.map((link) => {
-                const isActive = pathname === link.href || (link.href === '/customer/dashboard' && pathname.startsWith('/customer/watch'));
-                const Icon = link.icon;
+                const isActive =
+                  pathname === link.href ||
+                  (link.href === '/customer/dashboard' && pathname.startsWith('/customer/watch'));
                 return (
                   <Link
                     key={link.href}
                     href={link.href}
-                    className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                    className={cn(
+                      'inline-flex items-center gap-2 px-3.5 py-2 rounded-[8px] text-xs font-medium transition-colors',
                       isActive
-                        ? 'bg-indigo-50 text-indigo-700 font-semibold'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-                    }`}
+                        ? 'bg-[#151E30] text-[#F8FAFC] font-semibold border border-[#293548]'
+                        : 'text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-[#151E30]/60'
+                    )}
                   >
-                    <Icon className="w-4 h-4" />
                     <span>{link.name}</span>
+                    {link.href === '/customer/grants' && activeGrantsCount > 0 && (
+                      <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#22C55E]/20 px-1.5 text-[11px] font-semibold text-[#22C55E] tabular-nums">
+                        {activeGrantsCount}
+                      </span>
+                    )}
                   </Link>
                 );
               })}
             </nav>
           </div>
 
-          {/* User Profile & Logout */}
-          <div className="hidden md:flex items-center gap-3">
-            <div className="flex items-center gap-2.5 text-right">
-              <div>
-                <p className="text-xs font-semibold text-slate-800">{user.name}</p>
-                <p className="text-[11px] text-slate-500">{user.email}</p>
-              </div>
-              <div className="h-8 w-8 rounded-full bg-emerald-100 text-emerald-800 font-bold flex items-center justify-center text-xs border border-emerald-200">
-                {user.name.charAt(0)}
-              </div>
-            </div>
-
-            <button
-              onClick={() => logout()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 hover:text-rose-600 text-slate-600 text-xs font-medium transition-colors"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Keluar</span>
-            </button>
+          <div className="hidden md:flex items-center">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button className="flex items-center gap-2.5 rounded-full border border-[#293548] bg-[#151E30] pl-1.5 pr-3 py-1 hover:bg-[#1E293B] transition-colors">
+                  <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#8B5CF6] text-[11px] font-semibold text-white">
+                    {initials}
+                  </div>
+                  <span className="text-xs font-medium text-[#F8FAFC]">{user.name}</span>
+                  <ChevronDown className="w-3.5 h-3.5 text-[#94A3B8]" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="end"
+                className="w-56 rounded-[10px] border-[#293548] bg-[#151E30] text-[#F8FAFC] p-1.5 shadow-xl"
+              >
+                <DropdownMenuLabel className="px-2.5 py-2">
+                  <p className="text-xs font-semibold text-[#F8FAFC]">{user.name}</p>
+                  <p className="text-[11px] font-normal text-[#94A3B8] truncate">{user.email}</p>
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator className="bg-[#293548]" />
+                <DropdownMenuItem asChild>
+                  <Link
+                    href="/customer/profile"
+                    className="flex items-center gap-2 px-2.5 py-2 text-xs text-[#F8FAFC] rounded-[6px] cursor-pointer hover:bg-[#1E293B] focus:bg-[#1E293B]"
+                  >
+                    <Settings className="w-3.5 h-3.5 text-[#94A3B8]" />
+                    <span>Pengaturan Profil</span>
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => logout()}
+                  className="flex items-center gap-2 px-2.5 py-2 text-xs text-[#EF4444] rounded-[6px] cursor-pointer hover:bg-[#EF4444]/10 focus:bg-[#EF4444]/10"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Keluar</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
 
-          {/* Mobile menu button */}
           <div className="md:hidden flex items-center">
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="p-2 rounded-lg text-slate-600 hover:bg-slate-100"
+              className="p-2 rounded-[8px] border border-[#293548] bg-[#151E30] text-[#94A3B8] hover:text-[#F8FAFC]"
+              aria-label="Menu navigasi"
             >
-              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
           </div>
         </div>
 
-        {/* Mobile dropdown menu */}
-        {mobileMenuOpen && (
-          <div className="md:hidden border-t border-slate-200 bg-white px-4 pt-2 pb-4 space-y-1">
-            {navLinks.map((link) => {
-              const isActive = pathname === link.href;
-              const Icon = link.icon;
-              return (
-                <Link
-                  key={link.href}
-                  href={link.href}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium ${
-                    isActive
-                      ? 'bg-indigo-50 text-indigo-700 font-semibold'
-                      : 'text-slate-600 hover:bg-slate-100'
-                  }`}
-                >
-                  <Icon className="w-4 h-4" />
-                  <span>{link.name}</span>
-                </Link>
-              );
-            })}
-            <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
-              <div>
-                <p className="text-xs font-semibold text-slate-800">{user.name}</p>
-                <p className="text-[11px] text-slate-500">{user.email}</p>
-              </div>
-              <button
-                onClick={() => logout()}
-                className="text-xs font-medium text-rose-600 hover:underline"
+        <AnimatePresence>
+          {mobileMenuOpen && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+              className="md:hidden overflow-hidden border-t border-[#293548] bg-[#151E30] px-4 py-3 space-y-1.5"
+            >
+              {navLinks.map((link) => {
+                const isActive = pathname === link.href;
+                return (
+                  <Link
+                    key={link.href}
+                    href={link.href}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={cn(
+                      'flex items-center justify-between px-3 py-2.5 rounded-[8px] text-xs font-medium',
+                      isActive
+                        ? 'bg-[#8B5CF6] text-white'
+                        : 'text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-[#1E293B]'
+                    )}
+                  >
+                    <span>{link.name}</span>
+                    {link.href === '/customer/grants' && activeGrantsCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-white/15 text-[10px] font-semibold">
+                        {activeGrantsCount}
+                      </span>
+                    )}
+                  </Link>
+                );
+              })}
+              <Link
+                href="/customer/profile"
+                onClick={() => setMobileMenuOpen(false)}
+                className="block px-3 py-2.5 rounded-[8px] text-xs font-medium text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-[#1E293B]"
               >
-                Keluar
-              </button>
-            </div>
-          </div>
-        )}
+                Pengaturan Profil
+              </Link>
+              <div className="pt-3 mt-2 border-t border-[#293548] flex items-center justify-between text-xs px-1">
+                <div>
+                  <p className="font-medium text-[#F8FAFC]">{user.name}</p>
+                  <p className="text-[11px] text-[#94A3B8] font-mono">{user.email}</p>
+                </div>
+                <button
+                  onClick={() => logout()}
+                  className="text-xs text-[#EF4444] hover:underline font-medium"
+                >
+                  Keluar
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </header>
 
-      {/* Main Content */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {children}
+      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-10 py-8">
+        <PageTransition key={pathname}>{children}</PageTransition>
       </main>
     </div>
   );

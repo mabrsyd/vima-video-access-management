@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs';
 import { prisma } from '../../lib/prisma';
-import { ConflictError, NotFoundError } from '../../lib/errors';
+import { BadRequestError, ConflictError, NotFoundError } from '../../lib/errors';
 import { CreateCustomerInput, CustomerQueryInput, UpdateCustomerInput } from './customers.schema';
 
 export class CustomersService {
@@ -203,6 +203,10 @@ export class CustomersService {
   }
 
   static async deleteCustomer(id: number, adminId: number) {
+    if (id === adminId) {
+      throw new BadRequestError('Administrator tidak dapat menghapus akunnya sendiri.');
+    }
+
     const customer = await prisma.user.findFirst({
       where: { id: BigInt(id), role: 'customer', deleted_at: null }
     });
@@ -211,24 +215,38 @@ export class CustomersService {
       throw new NotFoundError('Customer tidak ditemukan');
     }
 
-    // Soft delete
-    await prisma.user.update({
-      where: { id: BigInt(id) },
-      data: {
-        deleted_at: new Date(),
-        is_active: false
-      }
-    });
+    const now = new Date();
+    // Soft delete customer and revoke any active grants atomically
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: BigInt(id) },
+        data: {
+          deleted_at: now,
+          is_active: false
+        }
+      });
 
-    // Audit log
-    await prisma.auditLog.create({
-      data: {
-        actor_id: BigInt(adminId),
-        action: 'customer.delete',
-        entity_type: 'user',
-        entity_id: BigInt(id),
-        meta: { email: customer.email }
-      }
+      await tx.accessGrant.updateMany({
+        where: {
+          user_id: BigInt(id),
+          revoked_at: null,
+          expires_at: { gt: now }
+        },
+        data: {
+          revoked_at: now,
+          revoked_by: BigInt(adminId)
+        }
+      });
+
+      await tx.auditLog.create({
+        data: {
+          actor_id: BigInt(adminId),
+          action: 'customer.delete',
+          entity_type: 'user',
+          entity_id: BigInt(id),
+          meta: { email: customer.email }
+        }
+      });
     });
 
     return { message: 'Customer berhasil dihapus' };

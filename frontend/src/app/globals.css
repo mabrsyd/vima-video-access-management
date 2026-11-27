@@ -2,19 +2,92 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ── Design Tokens (CSS Custom Properties) ── */
 :root {
-  --foreground-rgb: 15, 23, 42;
-  --background-rgb: 248, 250, 252;
+  /* Default / Admin Primary: Professional Indigo */
+  --accent: 79 70 229;           /* #4F46E5 */
+  --accent-hover: 67 56 202;     /* #4338CA */
+  --accent-foreground: 255 255 255;
+
+  /* Status (Admin Light) */
+  --status-active: 22 163 74;    /* #16A34A */
+  --status-pending: 217 119 6;   /* #D97706 */
+  --status-rejected: 220 38 38;  /* #DC2626 */
+  --status-expired: 100 116 139; /* #64748B */
+
+  /* Radius */
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+
+  /* Focus ring */
+  --ring: 79 70 229;
 }
 
-body {
-  color: rgb(var(--foreground-rgb));
-  background-color: rgb(var(--background-rgb));
-  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  -webkit-font-smoothing: antialiased;
+/* ── Admin theme (Professional Indigo — Light Mode) ── */
+[data-theme="admin"],
+:root {
+  --accent: 79 70 229;           /* #4F46E5 */
+  --accent-hover: 67 56 202;     /* #4338CA */
+  --ring: 79 70 229;
+
+  --background: 248 250 252;     /* #F8FAFC */
+  --foreground: 15 23 42;        /* #0F172A */
+  --surface: 255 255 255;        /* #FFFFFF */
+  --surface-secondary: 241 245 249; /* #F1F5F9 */
+  --sidebar: 15 23 42;           /* #0F172A */
+  --border: 226 232 240;         /* #E2E8F0 */
+  --muted: 241 245 249;          /* #F1F5F9 */
+  --muted-foreground: 100 116 139; /* #64748B */
+
+  --status-active: 22 163 74;    /* #16A34A */
+  --status-pending: 217 119 6;   /* #D97706 */
+  --status-rejected: 220 38 38;  /* #DC2626 */
+  --status-expired: 100 116 139; /* #64748B */
 }
 
-/* Custom modern scrollbar */
+/* ── Customer theme (Midnight Violet — Dark Mode) ── */
+[data-theme="customer"] {
+  --accent: 139 92 246;          /* #8B5CF6 */
+  --accent-hover: 124 58 237;    /* #7C3AED */
+  --ring: 139 92 246;
+
+  --background: 11 17 32;        /* #0B1120 */
+  --foreground: 248 250 252;     /* #F8FAFC */
+  --surface: 21 30 48;           /* #151E30 */
+  --surface-secondary: 30 41 59; /* #1E293B */
+  --border: 41 53 72;            /* #293548 */
+  --muted: 30 41 59;             /* #1E293B */
+  --muted-foreground: 148 163 184; /* #94A3B8 */
+
+  --status-active: 34 197 94;    /* #22C55E */
+  --status-pending: 245 158 11;  /* #F59E0B */
+  --status-rejected: 239 68 68;  /* #EF4444 */
+  --status-expired: 148 163 184; /* #94A3B8 */
+}
+
+/* ── Base layer ── */
+@layer base {
+  * {
+    border-color: rgb(var(--border));
+  }
+
+  body {
+    color: rgb(var(--foreground));
+    background-color: rgb(var(--background));
+    font-size: 14px;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* Focus ring: role-aware accent, clearly visible */
+  :focus-visible {
+    outline: 2px solid rgb(var(--accent));
+    outline-offset: 2px;
+  }
+}
+
+/* ── Custom scrollbar ── */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -25,10 +98,29 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: rgb(var(--muted-foreground) / 0.3);
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: rgb(var(--muted-foreground) / 0.5);
+}
+
+/* ── Utility: status dot ── */
+@layer utilities {
+  .status-dot {
+    @apply inline-block h-2 w-2 rounded-full shrink-0;
+  }
+  .status-dot-active {
+    background-color: rgb(var(--status-active));
+  }
+  .status-dot-pending {
+    background-color: rgb(var(--status-pending));
+  }
+  .status-dot-rejected {
+    background-color: rgb(var(--status-rejected));
+  }
+  .status-dot-expired {
+    background-color: rgb(var(--status-expired));
+  }
 }

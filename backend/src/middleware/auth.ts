@@ -22,12 +22,8 @@ declare global {
 
 export async function requireAuth(req: Request, res: Response, next: NextFunction) {
   try {
-    let token = req.cookies?.token;
-
-    // Fallback to Bearer token in header if cookie is absent
-    if (!token && req.headers.authorization?.startsWith('Bearer ')) {
-      token = req.headers.authorization.split(' ')[1];
-    }
+    // Strictly read JWT from httpOnly cookie (no Authorization Bearer fallback)
+    const token = req.cookies?.token;
 
     if (!token) {
       throw new UnauthorizedError('Sesi autentikasi tidak ditemukan. Silakan login.');
@@ -35,7 +31,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
 
     let payload: any;
     try {
-      payload = jwt.verify(token, env.JWT_SECRET);
+      payload = jwt.verify(token, env.JWT_SECRET, { algorithms: ['HS256'] });
     } catch (jwtErr) {
       throw new UnauthorizedError('Token tidak valid atau telah kedaluwarsa.');
     }

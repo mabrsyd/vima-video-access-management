@@ -1,9 +1,14 @@
 import fs from 'fs';
 import path from 'path';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import { prisma } from '../../lib/prisma';
 import { BadRequestError, NotFoundError } from '../../lib/errors';
 import { env } from '../../config/env';
+import { validateVideoMagicBytes } from '../../middleware/upload';
 import { CreateVideoInput, UpdateVideoInput, VideoQueryInput } from './videos.schema';
+
+const execFileAsync = promisify(execFile);
 
 export type AccessState = 'none' | 'pending' | 'active' | 'expired' | 'rejected';
 
@@ -122,14 +127,15 @@ export class VideosService {
       })
     ]);
 
-    // For customers, attach access_state
-    let formattedVideos = videos;
+    // For customers, attach access_state and strip internal file_name
+    let formattedVideos: any[] = videos;
     if (user.role === 'customer') {
       formattedVideos = await Promise.all(
         videos.map(async (v) => {
           const access = await this.computeAccessState(user.id, Number(v.id));
+          const { file_name: _hiddenFileName, ...publicVideo } = v;
           return {
-            ...v,
+            ...publicVideo,
             ...access
           };
         })
@@ -167,8 +173,9 @@ export class VideosService {
 
     if (user.role === 'customer') {
       const access = await this.computeAccessState(user.id, Number(video.id));
+      const { file_name: _hiddenFileName, ...publicVideo } = video;
       return {
-        ...video,
+        ...publicVideo,
         ...access
       };
     }
@@ -185,7 +192,10 @@ export class VideosService {
       throw new BadRequestError('File video wajib diunggah (format MP4 atau WebM).');
     }
 
+    const uploadedPath = path.join(env.UPLOAD_DIR, file.filename);
     try {
+      validateVideoMagicBytes(uploadedPath, file.originalname);
+
       const video = await prisma.video.create({
         data: {
           title: input.title.trim(),
@@ -249,6 +259,17 @@ export class VideosService {
 
     let oldFileNameToRemove: string | null = null;
     if (file) {
+      const newPath = path.join(env.UPLOAD_DIR, file.filename);
+      try {
+        validateVideoMagicBytes(newPath, file.originalname);
+      } catch (err) {
+        if (fs.existsSync(newPath)) {
+          try {
+            fs.unlinkSync(newPath);
+          } catch (_) {}
+        }
+        throw err;
+      }
       oldFileNameToRemove = video.file_name;
       updateData.file_name = file.filename;
       updateData.original_name = file.originalname;
@@ -261,12 +282,22 @@ export class VideosService {
       data: updateData
     });
 
-    // Remove old file if replaced
+    // Remove old file & cached thumbnail if replaced
     if (oldFileNameToRemove) {
       const oldPath = path.join(env.UPLOAD_DIR, oldFileNameToRemove);
       if (fs.existsSync(oldPath)) {
         try {
           fs.unlinkSync(oldPath);
+        } catch (_) {}
+      }
+      const oldThumbPath = path.join(
+        env.UPLOAD_DIR,
+        'thumbnails',
+        `${path.parse(oldFileNameToRemove).name}.jpg`
+      );
+      if (fs.existsSync(oldThumbPath)) {
+        try {
+          fs.unlinkSync(oldThumbPath);
         } catch (_) {}
       }
     }
@@ -327,6 +358,93 @@ export class VideosService {
       });
     });
 
+    // Clean up physical video file & cached thumbnail from disk
+    const videoFilePath = path.join(env.UPLOAD_DIR, video.file_name);
+    if (fs.existsSync(videoFilePath)) {
+      try {
+        fs.unlinkSync(videoFilePath);
+      } catch (_) {}
+    }
+    const thumbFilePath = path.join(
+      env.UPLOAD_DIR,
+      'thumbnails',
+      `${path.parse(video.file_name).name}.jpg`
+    );
+    if (fs.existsSync(thumbFilePath)) {
+      try {
+        fs.unlinkSync(thumbFilePath);
+      } catch (_) {}
+    }
+
     return { message: 'Video berhasil dihapus.' };
+  }
+
+  static async getVideoThumbnailPath(
+    id: number,
+    user: { id: number; role: string }
+  ): Promise<string> {
+    const where: any = {
+      id: BigInt(id),
+      deleted_at: null
+    };
+    if (user.role === 'customer') {
+      where.status = 'published';
+    }
+
+    const video = await prisma.video.findFirst({ where });
+    if (!video) {
+      throw new NotFoundError('Video tidak ditemukan.');
+    }
+
+    const videoPath = path.join(env.UPLOAD_DIR, video.file_name);
+    if (!fs.existsSync(videoPath)) {
+      throw new NotFoundError('File video tidak ditemukan.');
+    }
+
+    const thumbsDir = path.join(env.UPLOAD_DIR, 'thumbnails');
+    if (!fs.existsSync(thumbsDir)) {
+      fs.mkdirSync(thumbsDir, { recursive: true });
+    }
+
+    const thumbPath = path.join(thumbsDir, `${path.parse(video.file_name).name}.jpg`);
+
+    // Serve cached thumbnail if it already exists and is non-empty
+    if (fs.existsSync(thumbPath) && fs.statSync(thumbPath).size > 0) {
+      return thumbPath;
+    }
+
+    // Try extracting a frame at 1s, then fallback to 0s for very short clips
+    const seekPositions = ['00:00:01', '00:00:00'];
+    for (const ss of seekPositions) {
+      try {
+        await execFileAsync(
+          'ffmpeg',
+          [
+            '-y',
+            '-ss',
+            ss,
+            '-i',
+            videoPath,
+            '-frames:v',
+            '1',
+            '-update',
+            '1',
+            '-vf',
+            'scale=640:-1',
+            '-q:v',
+            '3',
+            thumbPath
+          ],
+          { timeout: 15000 }
+        );
+        if (fs.existsSync(thumbPath) && fs.statSync(thumbPath).size > 0) {
+          return thumbPath;
+        }
+      } catch (_) {
+        // Continue to next fallback position
+      }
+    }
+
+    throw new NotFoundError('Thumbnail tidak dapat diekstrak dari video ini.');
   }
 }
